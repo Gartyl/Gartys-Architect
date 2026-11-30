@@ -438,6 +438,134 @@ function inyectarNodosSeedVR2(&$workflow, $input_image_ref, $seedvr2_model, $see
 }
 
 // ==============================================================================
+// --- HELPER: INYECTOR DE REFMODS PARA MINIMAX H3 (IMAGEN Y VÍDEO) ---
+// ==============================================================================
+function inyectarNodosRefModsMiniMax(&$workflow, $cond_ref, $refmods_list, $retention = 1.0, &$metadata_list = [], $prefix = 'mm_rm_') {
+    if (empty($refmods_list) || !is_array($refmods_list)) {
+        return $cond_ref;
+    }
+
+    $activos = [];
+    foreach ($refmods_list as $rm) {
+        $nombre = trim((string)($rm['name'] ?? ''));
+        if ($nombre === '' || strtolower($nombre) === '(none)') continue;
+        $str = max(0.0, min(1.0, floatval($rm['strength'] ?? 1.0)));
+        if ($str <= 0.0) continue;
+        $copies = max(1, min(10, intval($rm['copies'] ?? 1)));
+        $comp = in_array($rm['components'] ?? 'All', ['All', 'Visual', 'Audio'], true) ? $rm['components'] : 'All';
+        $activos[] = [
+            'name'       => $nombre,
+            'strength'   => $str,
+            'copies'     => $copies,
+            'components' => $comp
+        ];
+        if (count($activos) >= 8) break;
+    }
+
+    if (empty($activos)) {
+        return $cond_ref;
+    }
+
+    $id_loader = $prefix . 'loader';
+    $id_apply  = $prefix . 'apply';
+
+    $loader_inputs = ['show_info' => false];
+    for ($i = 1; $i <= 8; $i++) {
+        $slot = $activos[$i - 1] ?? null;
+        if ($slot) {
+            $loader_inputs["mod_{$i}"]        = $slot['name'];
+            $loader_inputs["strength_{$i}"]   = $slot['strength'];
+            $loader_inputs["copies_{$i}"]     = $slot['copies'];
+            $loader_inputs["components_{$i}"] = $slot['components'];
+
+            $extra = [];
+            if ($slot['copies'] > 1) $extra[] = "x{$slot['copies']}";
+            if ($slot['components'] !== 'All') $extra[] = $slot['components'];
+            $sufijo = !empty($extra) ? (', ' . implode(', ', $extra)) : '';
+            $metadata_list[] = $slot['name'] . " ({$slot['strength']}{$sufijo})";
+        } else {
+            $loader_inputs["mod_{$i}"]      = "(none)";
+            $loader_inputs["strength_{$i}"] = 1.0;
+            $loader_inputs["copies_{$i}"]   = 1;
+        }
+    }
+
+    $workflow[$id_loader] = [
+        "inputs"     => $loader_inputs,
+        "class_type" => "MiniMaxH3RefModsLoader"
+    ];
+
+    $ret_val = max(0.0, min(1.0, floatval($retention)));
+    $workflow[$id_apply] = [
+        "inputs" => [
+            "conditioning"    => $cond_ref,
+            "mods"            => [$id_loader, 0],
+            "override"        => false,
+            "retention"       => $ret_val,
+            "curve_direction" => "constant",
+            "scramble_seed"   => -1,
+            "curve_shape"     => "linear",
+            "curve_value"     => 1.0
+        ],
+        "class_type" => "MiniMaxH3RefModApply"
+    ];
+
+    return [$id_apply, 0];
+}
+
+// ==============================================================================
+// --- HELPER: COMPOSICIÓN NATIVA POR MÁSCARA (SIN IMPACT PACK / DETAILER) ---
+// ==============================================================================
+function inyectarComposicionMascaraNativa(&$workflow, $dest_img_ref, $src_img_ref, $mask_ref, $mask_blur = 4, $prefix = 'nmask_') {
+    $final_mask_ref = $mask_ref;
+
+    if ($mask_blur > 0) {
+        $blur_rad = max(1, min(31, intval($mask_blur)));
+        $blur_sig = max(0.1, min(10.0, round($blur_rad / 2.0, 2)));
+
+        $id_m2i  = $prefix . 'm2i';
+        $id_blur = $prefix . 'blur';
+        $id_i2m  = $prefix . 'i2m';
+
+        $workflow[$id_m2i] = [
+            "inputs" => ["mask" => $mask_ref],
+            "class_type" => "MaskToImage"
+        ];
+        $workflow[$id_blur] = [
+            "inputs" => [
+                "image" => [$id_m2i, 0],
+                "blur_radius" => $blur_rad,
+                "sigma" => $blur_sig
+            ],
+            "class_type" => "ImageBlur"
+        ];
+        $workflow[$id_i2m] = [
+            "inputs" => [
+                "image" => [$id_blur, 0],
+                "channel" => "red"
+            ],
+            "class_type" => "ImageToMask"
+        ];
+        $final_mask_ref = [$id_i2m, 0];
+    }
+
+    $id_comp = $prefix . 'comp';
+    $workflow[$id_comp] = [
+        "inputs" => [
+            "destination" => $dest_img_ref,
+            "source" => $src_img_ref,
+            "x" => 0,
+            "y" => 0,
+            "resize_source" => true,
+            "mask" => $final_mask_ref
+        ],
+        "class_type" => "ImageCompositeMasked"
+    ];
+
+    return [$id_comp, 0];
+}
+
+// ==============================================================================
 // --- MÓDULO GPU: GENERACIÓN, EDICIÓN, VÍDEO Y ENSAMBLAJE DE WORKFLOWS ---
 // ==============================================================================
 
@@ -1156,6 +1284,29 @@ if ($action === 'generar_imagen') {
         $lora_names = [$lora_names]; 
         $lora_strengths_high = [$_POST['lora_strength_high'] ?? 0.8];
         $lora_strengths_low = [$_POST['lora_strength_low'] ?? 0.8];
+    }
+	
+	// Array de RefMods (MiniMax H3)
+    $refmod_names         = $_POST['refmod_names'] ?? [];
+    $refmod_strengths     = $_POST['refmod_strengths'] ?? [];
+    $refmod_copies        = $_POST['refmod_copies'] ?? [];
+    $refmod_components    = $_POST['refmod_components'] ?? [];
+    $refmod_retention     = isset($_POST['refmod_retention']) ? floatval($_POST['refmod_retention']) : 1.0;
+    $refmod_metadata_list = [];
+    $refmods_activos      = [];
+
+    if (is_array($refmod_names)) {
+        foreach ($refmod_names as $idx_rm => $rm_name) {
+            $rm_name = trim((string)$rm_name);
+            if ($rm_name === '' || strtolower($rm_name) === '(none)') continue;
+            if (!$is_admin && preg_match('/_C[\/\\\\]/i', $rm_name)) continue;
+            $refmods_activos[] = [
+                'name'       => $rm_name,
+                'strength'   => floatval($refmod_strengths[$idx_rm] ?? 1.0),
+                'copies'     => intval($refmod_copies[$idx_rm] ?? 1),
+                'components' => $refmod_components[$idx_rm] ?? 'All'
+            ];
+        }
     }
     
     // Restricciones Especiales para Avanzado / Pro (Filtro de Carpetas Privadas)
@@ -2133,7 +2284,19 @@ if ($action === 'generar_imagen') {
                     }
                 }
             }
-
+			
+			// 🧩 INYECCIÓN DE REFMODS (MiniMax H3 Vídeo)
+            if (!empty($refmods_activos) && isset($workflow["126"]["inputs"]["conditioning"])) {
+                $workflow["126"]["inputs"]["conditioning"] = inyectarNodosRefModsMiniMax(
+                    $workflow,
+                    $workflow["126"]["inputs"]["conditioning"],
+                    $refmods_activos,
+                    $refmod_retention,
+                    $refmod_metadata_list,
+                    'mm_vid_rm_'
+                );
+            }
+			
             if (isset($workflow["142"]["inputs"])) {
                 $workflow["142"]["inputs"]["filename_prefix"] = "byGartyVideo";
             }
@@ -4038,6 +4201,19 @@ if ($action === 'generar_imagen') {
         
         // 🎚️ EL USUARIO MANDA: Respetamos el slider de la interfaz
         $sampler_denoise = $denoise_slider; 
+		
+		// Si hay máscara (sin outpainting), usamos VAEEncode limpio y delegamos el recorte a ImageCompositeMasked
+        if (!empty($mask_data_base64) && !$is_outpainting && isset($workflow["13"])) {
+            $workflow["12"] = [
+                "inputs" => ["pixels" => ["13", 0], "vae" => [$base_vae_node, $base_vae_index]],
+                "class_type" => "VAEEncode"
+            ];
+            if (isset($workflow["12_noise"])) unset($workflow["12_noise"]);
+            if (isset($workflow["14"])) {
+                $workflow["14"]["inputs"]["samples"] = ["12", 0];
+            }
+            $meta_modo = 'Qwen 2 Edit (Mask)';
+        }
     }
 
     // 2. RUTA QWEN 2.1 (Edición Simple, Outpaint y Multicarga hasta 9 imágenes)
@@ -4108,15 +4284,23 @@ if ($action === 'generar_imagen') {
         // 🎚️ Con 1 imagen manda el deslizador Denoise (I2I); con varias imágenes forzamos 1.0 para componer libremente
         $sampler_denoise = (count($qwen_raw_nodes) === 1) ? $denoise_slider : 1.0;
         
-        // Limpiamos los nodos clásicos residuales de Fase 7
-        unset($workflow["5"], $workflow["12"], $workflow["13"], $workflow["14"]);
+        // Si hay máscara (sin outpainting) y la imagen vino de la bandeja (nodo 11 borrado), reconectamos "13"
+        if (!empty($mask_data_base64) && !$is_outpainting && !isset($workflow["11"]) && isset($workflow["13"]) && !empty($qwen_raw_nodes)) {
+            $workflow["13"]["inputs"]["image"] = $qwen_raw_nodes[0];
+        }
+
+        // Limpiamos los nodos clásicos residuales de Fase 7 (conservando "13" si hay máscara)
+        unset($workflow["5"], $workflow["12"], $workflow["14"]);
+        if (empty($mask_data_base64) || $is_outpainting) {
+            unset($workflow["13"]);
+        }
         if (isset($workflow["12_noise"])) unset($workflow["12_noise"]);
 
-        $meta_modo = 'Qwen 2.1 Edit (' . count($qwen_raw_nodes) . ' img)';
+        $meta_modo = 'Qwen 2.1 Edit (' . count($qwen_raw_nodes) . ' img' . (!empty($mask_data_base64) && !$is_outpainting ? ' + Mask' : '') . ')';
     }
 	
 	// 3. RUTA FIBO 2.0 (Edición Simple y Multicarga hasta 9 imágenes)
-    if ($is_fibo2 && (!empty($init_image_base64) || !empty($tray_comfy_filenames)) && empty($mask_data_base64) && !$is_outpainting) {
+    if ($is_fibo2 && (!empty($init_image_base64) || !empty($tray_comfy_filenames)) && !$is_outpainting) {	
         $fibo_inputs = [
             "prompt" => $posPrompt,
             "negative_prompt" => $neg_prompt,
@@ -4169,22 +4353,25 @@ if ($action === 'generar_imagen') {
         $current_positive = ["6", 0];
         $current_negative = ["6", 1];
 
-        // 🎚️ Con 1 imagen manda el deslizador Denoise (I2I); con varias referencias, 1.0 y lienzo limpio de TextEncodeFibo2
-        $sampler_denoise = (count($fibo_raw_nodes) === 1) ? $denoise_slider : 1.0;
+        // 🎚️ Con 1 imagen sin máscara manda Denoise (I2I); con máscara o varias refs, 1.0 y lienzo limpio de TextEncodeFibo2
+        $sampler_denoise = (count($fibo_raw_nodes) === 1 && empty($mask_data_base64)) ? $denoise_slider : 1.0;
 
-        if ($sampler_denoise < 1.0 && !isset($workflow["11"]) && isset($workflow["13"])) {
+        if ((!empty($mask_data_base64) || $sampler_denoise < 1.0) && !isset($workflow["11"]) && isset($workflow["13"]) && !empty($fibo_raw_nodes)) {
             $workflow["13"]["inputs"]["image"] = $fibo_raw_nodes[0];
         }
 
         if ($sampler_denoise >= 1.0 || !isset($workflow["14"])) {
-            unset($workflow["5"], $workflow["12"], $workflow["13"], $workflow["14"]);
+            unset($workflow["5"], $workflow["12"], $workflow["14"]);
+            if (empty($mask_data_base64)) {
+                unset($workflow["13"]);
+            }
             if (isset($workflow["12_noise"])) unset($workflow["12_noise"]);
 
             $current_latent  = ["6", 2];
             $sampler_denoise = 1.0;
         }
 
-        $meta_modo = 'Fibo 2.0 Edit (' . count($fibo_raw_nodes) . ' img)';
+        $meta_modo = 'Fibo 2.0 Edit (' . count($fibo_raw_nodes) . ' img' . (!empty($mask_data_base64) ? ' + Mask' : '') . ')';
     }
 	
 	// ==============================================================================
@@ -4266,16 +4453,19 @@ if ($action === 'generar_imagen') {
             unset($workflow["600"]);
         }
         
-        // 6. Modo edición dinámico: Con 1 imagen manda el deslizador Denoise (I2I); con varias, 1.0 y lienzo limpio
+       // 6. Modo edición dinámico: Con 1 imagen sin máscara manda Denoise (I2I); con máscara o varias, 1.0 y lienzo limpio
         $panel_denoise = isset($_POST['denoise']) ? (float)$_POST['denoise'] : 1.0;
-        $sampler_denoise = (count($kontext_images) === 1) ? $panel_denoise : 1.0;
+        $sampler_denoise = (count($kontext_images) === 1 && empty($mask_data_base64)) ? $panel_denoise : 1.0;
 
-        if ($sampler_denoise < 1.0 && !isset($workflow["11"]) && isset($workflow["13"])) {
+        if ((!empty($mask_data_base64) || $sampler_denoise < 1.0) && !isset($workflow["11"]) && isset($workflow["13"])) {
             $workflow["13"]["inputs"]["image"] = $kontext_images[0];
         }
 
         if ($sampler_denoise >= 1.0 || !isset($workflow["14"])) {
-            unset($workflow["12"], $workflow["13"], $workflow["14"]);
+            unset($workflow["12"], $workflow["14"]);
+            if (empty($mask_data_base64)) {
+                unset($workflow["13"]);
+            }
             if (isset($workflow["12_noise"])) unset($workflow["12_noise"]);
 
             $workflow["5"] = [
@@ -4286,13 +4476,13 @@ if ($action === 'generar_imagen') {
             $sampler_denoise = 1.0;
         }
 
-        $meta_modo = 'Flux 2 Klein Edit (' . count($kontext_images) . ' img)';
+        $meta_modo = 'Flux 2 Klein Edit (' . count($kontext_images) . ' img' . (!empty($mask_data_base64) ? ' + Mask' : '') . ')';
     }
 	
 	// ==============================================================================
     // 🌟 INYECCIÓN NATIVA FLUX 3 & FLUX 3 KLEIN (SINGLE & MULTI-IMAGE EDIT HASTA 9 FOTOS)
     // ==============================================================================
-    if ($is_flux3 && (!empty($init_image_base64) || !empty($tray_comfy_filenames)) && empty($mask_data_base64) && !$is_outpainting) {
+    if ($is_flux3 && (!empty($init_image_base64) || !empty($tray_comfy_filenames)) && !$is_outpainting) {	
         
         // 1. Recolectamos todas las imágenes unificando Visor Principal + Bandeja Multicarga (hasta 9)
         $flux3_ref_nodes = [];
@@ -4358,15 +4548,18 @@ if ($action === 'generar_imagen') {
             $current_negative = [$ref_neg, 0];
         }
 
-        // 3. Con 1 imagen manda el deslizador Denoise (I2I); con varias referencias (fusión), Denoise = 1.0 y lienzo limpio
-        $sampler_denoise = (count($flux3_ref_nodes) === 1) ? $denoise_slider : 1.0;
+        // 3. Con 1 imagen sin máscara manda Denoise (I2I); con máscara o varias refs, 1.0 y lienzo limpio
+        $sampler_denoise = (count($flux3_ref_nodes) === 1 && empty($mask_data_base64)) ? $denoise_slider : 1.0;
 
-        if ($sampler_denoise < 1.0 && !isset($workflow["11"]) && isset($workflow["13"])) {
+        if ((!empty($mask_data_base64) || $sampler_denoise < 1.0) && !isset($workflow["11"]) && isset($workflow["13"]) && !empty($flux3_ref_nodes)) {
             $workflow["13"]["inputs"]["image"] = $flux3_ref_nodes[0];
         }
 
         if ($sampler_denoise >= 1.0 || !isset($workflow["14"])) {
-            unset($workflow["12"], $workflow["13"], $workflow["14"]);
+            unset($workflow["12"], $workflow["14"]);
+            if (empty($mask_data_base64)) {
+                unset($workflow["13"]);
+            }
             if (isset($workflow["12_noise"])) unset($workflow["12_noise"]);
 
             $workflow["5"] = [
@@ -4377,7 +4570,7 @@ if ($action === 'generar_imagen') {
             $sampler_denoise = 1.0;
         }
 
-        $meta_modo = 'Flux 3 Multi-Ref Edit (' . count($flux3_ref_nodes) . ' img)';
+        $meta_modo = 'Flux 3 Multi-Ref Edit (' . count($flux3_ref_nodes) . ' img' . (!empty($mask_data_base64) ? ' + Mask' : '') . ')';
     }
 
     // ==============================================================================
@@ -4707,7 +4900,34 @@ if ($action === 'generar_imagen') {
         $workflow["53"] = [ "class_type" => "KSampler", "inputs" => [ "seed" => $seed, "steps" => $steps, "cfg" => $cfg, "sampler_name" => $sampler, "scheduler" => $scheduler, "denoise" => $slider_denoise_final, "model" => ["120", 0], "positive" => ["119", 0], "negative" => ["85", 0], "latent_image" => $latent_final ] ];
         
         $workflow["54"] = [ "class_type" => "VAEDecode", "inputs" => [ "samples" => ["53", 0], "vae" => ["57", 0] ] ];
-        $workflow["9"]  = [ "class_type" => "PreviewImage", "inputs" => [ "images" => ["54", 0] ] ];
+        $krea_output_img = ["54", 0];
+
+        if (!empty($mask_data_base64) && !$is_outpainting && !empty($res_mask['name'])) {
+            $workflow["150_krea_mask_load"] = [
+                "class_type" => "LoadImage",
+                "inputs" => ["image" => $res_mask['name'], "upload" => "image"]
+            ];
+            $workflow["151_krea_mask_scale"] = [
+                "class_type" => "ImageScale",
+                "inputs" => [
+                    "upscale_method" => "bilinear",
+                    "width" => ["121", 0],
+                    "height" => ["121", 1],
+                    "crop" => "disabled",
+                    "image" => ["150_krea_mask_load", 0]
+                ]
+            ];
+            $workflow["152_krea_mask_i2m"] = [
+                "class_type" => "ImageToMask",
+                "inputs" => ["channel" => "red", "image" => ["151_krea_mask_scale", 0]]
+            ];
+            $krea_output_img = inyectarComposicionMascaraNativa(
+                $workflow, ["123", 0], ["54", 0], ["152_krea_mask_i2m", 0], $mask_blur, '153_krea_m_'
+            );
+            $meta_modo .= ' + Mask';
+        }
+
+        $workflow["9"] = [ "class_type" => "PreviewImage", "inputs" => [ "images" => $krea_output_img ] ];
 
         $current_image_node = "9";
         goto EJECUTAR_COMFYUI;
@@ -4855,7 +5075,14 @@ if ($action === 'generar_imagen') {
             $sampler   = !empty($_POST['sampler']) ? $sampler : 'euler';
             $scheduler = !empty($_POST['scheduler']) ? $scheduler : 'simple';
 
-            $workflow["198"] = [
+            $mm_pos_cond = ["136", 0];
+			if (!empty($refmods_activos)) {
+				$mm_pos_cond = inyectarNodosRefModsMiniMax(
+					  $workflow, $mm_pos_cond, $refmods_activos, $refmod_retention, $refmod_metadata_list, 'mm_img_rm_'
+				);
+			}
+			
+			$workflow["198"] = [
                 "inputs" => [
                     "seed"         => $seed,
                     "steps"        => $steps,
@@ -4864,7 +5091,7 @@ if ($action === 'generar_imagen') {
                     "scheduler"    => $scheduler,
                     "denoise"      => 1.0,
                     "model"        => $mm_model_out,
-                    "positive"     => ["136", 0],
+                    "positive" => $mm_pos_cond,
                     "negative"     => ["136_neg", 0],
                     "latent_image" => $mm_latent_out
                 ],
@@ -4929,8 +5156,14 @@ if ($action === 'generar_imagen') {
                 "inputs" => ["scheduler" => $mm_scheduler, "steps" => $mm_steps, "denoise" => 1.0, "model" => $mm_model_out],
                 "class_type" => "BasicScheduler"
             ];
-            $workflow["126"] = [
-                "inputs" => ["model" => $mm_model_out, "conditioning" => ["136", 0]],
+            $mm_pos_cond = ["136", 0];
+			if (!empty($refmods_activos)) {
+				$mm_pos_cond = inyectarNodosRefModsMiniMax(
+					$workflow, $mm_pos_cond, $refmods_activos, $refmod_retention, $refmod_metadata_list, 'mm_r2i_rm_'
+				);
+			}
+			$workflow["126"] = [
+                "inputs" => ["model" => $mm_model_out, "conditioning" => $mm_pos_cond],
                 "class_type" => "BasicGuider"
             ];
             $workflow["198"] = [
@@ -4950,6 +5183,49 @@ if ($action === 'generar_imagen') {
         }
 
         $current_image_node = "122";
+		
+		$current_image_node = "122";
+        $mm_mask_applied = false;
+
+        // Composición nativa por máscara en MiniMax H3 R2I (antes de Hi-Res Fix, Rembg y DDColor)
+        if (!empty($mm_ref_files) && !empty($mask_data_base64) && !$is_outpainting && !empty($res_mask['name'])) {
+            $mm_base_ref_id = $is_minimax_img ? "175_mm_ref_1" : "175_mm_ref_0";
+            if (isset($workflow[$mm_base_ref_id])) {
+                $workflow["180_mm_base_scale"] = [
+                    "inputs" => [
+                        "upscale_method" => "bilinear",
+                        "width" => $width,
+                        "height" => $height,
+                        "crop" => "center",
+                        "image" => [$mm_base_ref_id, 0]
+                    ],
+                    "class_type" => "ImageScale"
+                ];
+                $workflow["181_mm_mask_load"] = [
+                    "inputs" => ["image" => $res_mask['name'], "upload" => "image"],
+                    "class_type" => "LoadImage"
+                ];
+                $workflow["182_mm_mask_scale"] = [
+                    "inputs" => [
+                        "upscale_method" => "bilinear",
+                        "width" => $width,
+                        "height" => $height,
+                        "crop" => "center",
+                        "image" => ["181_mm_mask_load", 0]
+                    ],
+                    "class_type" => "ImageScale"
+                ];
+                $workflow["183_mm_mask_i2m"] = [
+                    "inputs" => ["channel" => "red", "image" => ["182_mm_mask_scale", 0]],
+                    "class_type" => "ImageToMask"
+                ];
+                $mm_comp_out = inyectarComposicionMascaraNativa(
+                    $workflow, ["180_mm_base_scale", 0], [$current_image_node, 0], ["183_mm_mask_i2m", 0], $mask_blur, '184_mm_m_'
+                );
+                $current_image_node = $mm_comp_out[0];
+                $mm_mask_applied = true;
+            }
+        }
 
         // 9. Escalado de Alta Resolución (AuraSR GigaGAN o Modelo de Escalado Directo)
         if ($hires_fix) {
@@ -5038,8 +5314,11 @@ if ($action === 'generar_imagen') {
             "inputs" => ["images" => [$current_image_node, 0]],
             "class_type" => "PreviewImage"
         ];
-
-        $meta_modo = !empty($mm_ref_files) ? ('MiniMax H3 R2I (' . count($mm_ref_files) . ' img)') : 'MiniMax H3 T2I';
+		
+		$meta_modo = !empty($mm_ref_files)
+            ? ('MiniMax H3 R2I (' . count($mm_ref_files) . ' img' . ($mm_mask_applied ? ' + Mask' : '') . ')')
+            : 'MiniMax H3 T2I';
+		
         goto EJECUTAR_COMFYUI;
     } // <-- ESTA LLAVE CIERRA EL BLOQUE DE MINIMAX IMAGE
 	
@@ -5131,7 +5410,7 @@ if ($action === 'generar_imagen') {
     if ($dynamic_thresholding) {
         $mimic_value = $is_video_mode ? 3.5 : 7.0; 
 
-        $workflow["800"] = [
+        $workflow["800_dyn_thresh"] = [
             "class_type" => "DynamicThresholdingSimple",
             "inputs" => [
                 "model" => [$current_model_node, 0],
@@ -5139,13 +5418,16 @@ if ($action === 'generar_imagen') {
                 "threshold_percentile" => 0.999
             ]
         ];
-        $current_model_node = "800"; 
+        $current_model_node = "800_dyn_thresh"; 
     }
     
+	// Modelos de edición contextual que usan composición nativa por máscara (sin DetailerForEach)
+    $usa_mascara_nativa = ($is_flux2 || $is_flux3 || $is_qwen || $is_fibo2);
+
     // --- ENSAMBLAJE DEL GENERADOR PRINCIPAL ---
-    if ($inpaint_area === 'Only Masked' && !empty($mask_data_base64) && isset($workflow["23"]) && !$is_flux_fill) {
-        
-        $workflow["800"] = [
+    if ($inpaint_area === 'Only Masked' && !empty($mask_data_base64) && isset($workflow["23"]) && !$is_flux_fill && !$usa_mascara_nativa) {
+	
+	    $workflow["800"] = [
             "inputs" => [
                 "mask" => ["23", 0],
                 "combined" => false,
@@ -5275,7 +5557,13 @@ if ($action === 'generar_imagen') {
 		];
 
 		$current_image_node = "8";
+
+		// Composición nativa por máscara (Flux 2 Klein, Flux 3, Qwen 2/2.1 y Fibo 2.0)
+		if ($usa_mascara_nativa && !empty($mask_data_base64) && !$is_outpainting && isset($workflow["13"], $workflow["23"])) {
+			$comp_out = inyectarComposicionMascaraNativa($workflow, ["13", 0], [$current_image_node, 0], ["23", 0], $mask_blur, '805_mask_');
+			$current_image_node = $comp_out[0];
 		}
+	}	
 
     // --- FASE 5: UPSCALE ---
     if ($hires_fix) {
@@ -5833,6 +6121,10 @@ if ($action === 'generar_imagen') {
         'Batch Size' => $batch_size, 
         'LoRAs' => empty($lora_metadata_list) ? __('lbl_none') : implode(', ', $lora_metadata_list)
     ];
+	
+	if (!empty($refmod_metadata_list)) {
+        $meta_json_array['RefMods'] = implode(', ', $refmod_metadata_list) . " (Ret: {$refmod_retention})";
+    }
 
     if ($is_video_mode) {
         $meta_json_array['Duration'] = isset($segundos) ? ($segundos . 's') : (($video_frames_ltx ?? $video_frames_cog ?? $video_frames) . ' frames');
@@ -6117,6 +6409,10 @@ if ($action === 'generar_imagen') {
             'Batch Index' => ($index + 1) . ' / ' . $batch_size, 
             'LoRAs' => empty($lora_metadata_list) ? __('lbl_none') : implode(', ', $lora_metadata_list)
         ];
+		
+		if (!empty($refmod_metadata_list)) {
+			$meta_json_array['RefMods'] = implode(', ', $refmod_metadata_list) . " (Ret: {$refmod_retention})";
+		}
 
         if ($is_video_mode) {
             $meta_json_array['Duration'] = isset($segundos) ? ($segundos . 's') : (($video_frames_ltx ?? $video_frames_cog ?? $video_frames) . ' frames');
