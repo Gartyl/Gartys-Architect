@@ -152,7 +152,6 @@
 <?php include 'includes/modals/modal_gestmodel.php'; ?>
 <?php include 'includes/modals/modal_videomerge.php'; ?>
 <?php include 'includes/modals/modal_support.php'; ?>
-<?php include 'includes/modals/modal_license.php'; ?>
 
 <?php if ($necesita_onboarding): ?>
     <?php include 'includes/modals/modal_onboarding.php'; ?>

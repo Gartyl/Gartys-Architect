@@ -70,57 +70,6 @@ if (!function_exists('calcularHashAutoV2Modelo')) {
 // --- MÓDULO ADMIN: GESTIÓN BBDD, DESCARGAS, LICENCIA E IDIOMAS ---
 // ==============================================================================
 
-if ($action === 'activar_licencia') {
-    $license_key = trim($_POST['license_key'] ?? '');
-    $product_id_oficial = '1143620'; 
-
-    if (empty($license_key)) {
-        echo json_encode(['success' => false, 'error' => __('err_missing_license') ?? 'Por favor, introduce una clave válida.']);
-        exit();
-    }
-
-    $curl = curl_init();
-    curl_setopt_array($curl, [
-        CURLOPT_URL => "https://api.lemonsqueezy.com/v1/licenses/validate",
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => http_build_query(['license_key' => $license_key]),
-        CURLOPT_HTTPHEADER => ["Accept: application/json"],
-        CURLOPT_SSL_VERIFYPEER => false,
-        CURLOPT_SSL_VERIFYHOST => false,
-    ]);
-
-    $response = curl_exec($curl);
-    $err = curl_error($curl);
-
-    if ($err) {
-        echo json_encode(['success' => false, 'error' => __('err_license_server_conn') ?? 'Error de conexión con el servidor de licencias.']);
-        exit();
-    }
-
-    $data = json_decode($response, true);
-
-    if (isset($data['valid']) && $data['valid'] === true) {
-        $id_producto_recibido = isset($data['meta']['product_id']) ? (string)$data['meta']['product_id'] : '';
-        if ($id_producto_recibido === $product_id_oficial) {
-            try {
-                $stmt = $pdo->prepare("UPDATE usuarios SET rol = 'pro', license_key = ? WHERE id = ?");
-                $user_id_local = $_SESSION['user_id'] ?? 1; 
-                $stmt->execute([$license_key, $user_id_local]);
-                $_SESSION['rol'] = 'pro';
-                echo json_encode(['success' => true, 'mensaje' => __('msg_license_activated') ?? '¡Licencia activada con éxito! Bienvenido a Garty\'s Architect Pro.']);
-            } catch (Exception $e) {
-                echo json_encode(['success' => false, 'error' => __('err_license_db_save') ?? 'Error guardando la licencia en la BD.']);
-            }
-        } else {
-            echo json_encode(['success' => false, 'error' => __('err_invalid_product_license') ?? 'Esta licencia pertenece a otro producto.']);
-        }
-    } else {
-        echo json_encode(['success' => false, 'error' => $data['error'] ?? 'La clave no es válida o ha expirado.']);
-    }
-    exit();
-}
-
 if ($action === 'descargar_civitai') {
     if (!$is_pro || (defined('APP_MODE') && APP_MODE === 'servidor' && !$is_admin)) {
     die(json_encode(['error' => __('err_pro_only') ?? 'El descargador integrado de Civitai es exclusivo para usuarios PRO.']));

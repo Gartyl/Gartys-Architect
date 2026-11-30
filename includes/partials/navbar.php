@@ -20,19 +20,14 @@
                 <a class="nav-link fw-bold text-light" href="historial.php"><i class="bi bi-clock-history"></i> <?= __('menu_historial') ?></a>
                 <a class="nav-link fw-bold text-success" href="#" onclick="abrirGestorModelos()"><i class="bi bi-database-fill-gear"></i> <?= __('menu_modelos') ?></a>
                 
-                <?php $nav_is_pro = !empty($is_pro) || (isset($_SESSION['rol']) && in_array($_SESSION['rol'], ['pro', 'admin'])); ?>
-                <?php if (!$nav_is_pro): ?>
-                    <button type="button" class="btn btn-sm btn-outline-warning fw-bold ms-lg-1" data-bs-toggle="modal" data-bs-target="#modalLicencia">
-                        <i class="bi bi-star-fill text-warning"></i> <?= __('btn_activar_pro') ?? 'Activar Pro' ?>
-                    </button>
-                <?php else: ?>
-                    <div class="d-flex align-items-center gap-2 ms-lg-1">
-                        <span class="badge bg-warning text-dark" style="font-size: 0.85em;"><i class="bi bi-star-fill"></i> PRO</span>
-                        <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#modalSoportePro" title="<?= __('tit_soporte_vip') ?? 'Asistencia Técnica Exclusiva' ?>">
-                            <i class="bi bi-headset"></i> <?= __('btn_soporte_vip') ?? 'Soporte VIP' ?>
-                        </button>
-                    </div>
-                <?php endif; ?>
+                <div class="d-flex align-items-center gap-2 ms-lg-1">
+					<a href="https://ko-fi.com/bygarty" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-warning fw-bold" title="<?= __('tit_donar') ?>">
+						<i class="bi bi-cup-hot-fill"></i> <?= __('btn_donar') ?>
+					</a>
+					<button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#modalSoportePro" title="<?= __('tit_soporte') ?>">
+						<i class="bi bi-headset"></i> <?= __('btn_soporte') ?>
+					</button>
+				</div>
 
                 <?php if (defined('APP_MODE') && APP_MODE === 'servidor'): ?>
                     

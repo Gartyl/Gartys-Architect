@@ -1079,40 +1079,6 @@ async function enviarTicketSoporte() {
     } finally { btn.innerHTML = originalText; btn.disabled = false; }
 }
 
-function validarLicencia() {
-    const btn = document.getElementById('btnValidarLicencia');
-    const input = document.getElementById('inputLicenseKey');
-    const msgDiv = document.getElementById('licenciaMensaje');
-    const key = input.value.trim();
-
-    if (!key) { msgDiv.innerHTML = `<div class="alert alert-danger py-2"><i class="bi bi-exclamation-triangle"></i> ${GartyLang.err_valid_key}</div>`; return; }
-
-    const textoOriginal = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = `<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> ${GartyLang.mod_lic_validating}`;
-    msgDiv.innerHTML = '';
-
-    let formData = new FormData(); formData.append('action', 'activar_licencia'); formData.append('license_key', key);
-
-    fetch('procesar.php', { method: 'POST', body: formData })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            msgDiv.innerHTML = `<div class="alert alert-success py-2"><i class="bi bi-check-circle-fill"></i> ${data.mensaje}</div>`;
-            btn.innerHTML = `<i class="bi bi-check2-all"></i> ${GartyLang.mod_lic_activated}`;
-            btn.classList.replace('btn-warning', 'btn-success');
-            setTimeout(() => { window.location.reload(); }, 2000);
-        } else {
-            msgDiv.innerHTML = `<div class="alert alert-danger py-2"><i class="bi bi-x-circle-fill"></i> ${data.error}</div>`;
-            btn.disabled = false; btn.innerHTML = textoOriginal;
-        }
-    })
-    .catch(error => {
-        msgDiv.innerHTML = `<div class="alert alert-danger py-2"><i class="bi bi-wifi-off"></i> ${GartyLang.err_conn_local}</div>`;
-        btn.disabled = false; btn.innerHTML = textoOriginal;
-    });
-}
-
 document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => { new bootstrap.Tooltip(el, { trigger: 'manual' }); });
 });

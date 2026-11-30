@@ -132,7 +132,6 @@ try {
             break;
 
         // --- ADMINISTRACIÓN Y ONBOARDING ---
-        case 'activar_licencia':
         case 'descargar_civitai':
         case 'leer_progreso_descarga':
         case 'ping_servicios':

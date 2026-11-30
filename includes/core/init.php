@@ -42,78 +42,28 @@ if (!isset($_COOKIE['garty_onboarding_done'])) {
 }
 
 // ==============================================================================
-// --- NUEVO: ASIGNACIÓN DE SESIÓN LOCAL AUTOMÁTICA Y SEGURA (PROTEGIDA) ---
+// --- ASIGNACIÓN DE SESIÓN LOCAL AUTOMÁTICA (100 % GRATUITA Y DESBLOQUEADA) ---
 // ==============================================================================
 if (defined('APP_MODE') && APP_MODE === 'local') {
     try {
-        $stmt = $pdo->query("SELECT id, nick, rol, license_key FROM usuarios LIMIT 1");
+        $stmt = $pdo->query("SELECT id, nick, rol FROM usuarios LIMIT 1");
         $user_local = $stmt->fetch();
-        
+
         if ($user_local) {
             $_SESSION['user_id'] = $user_local['id'];
             $_SESSION['nick']    = $user_local['nick'];
+            $_SESSION['rol']     = ($user_local['rol'] === 'admin') ? 'admin' : 'pro';
             $_SESSION['estado']  = 'activo';
-            
-            // --- VALIDACIÓN DE NIVEL 2: SERVIDOR CON FALLBACK OFFLINE ---
-            if ($user_local['rol'] === 'pro') {
-				$license = trim($user_local['license_key'] ?? '');
-
-				if (!empty($license) && strlen($license) > 15) {
-					// Solo consultamos a Lemon Squeezy una vez cada 24h (no en cada petición)
-					$ultima_rev = $_SESSION['license_checked_at'] ?? 0;
-					if ((time() - $ultima_rev) < 86400 && ($_SESSION['rol'] ?? '') === 'pro') {
-						$_SESSION['rol'] = 'pro';
-					} else {
-						$curl = curl_init();
-						curl_setopt_array($curl, [
-							CURLOPT_URL => "https://api.lemonsqueezy.com/v1/licenses/validate",
-							CURLOPT_RETURNTRANSFER => true,
-							CURLOPT_POST => true,
-							CURLOPT_POSTFIELDS => http_build_query(['license_key' => $license]),
-							CURLOPT_HTTPHEADER => ["Accept: application/json"],
-							CURLOPT_TIMEOUT => 3,
-							CURLOPT_SSL_VERIFYPEER => false,
-							CURLOPT_SSL_VERIFYHOST => false,
-						]);
-
-						$response = curl_exec($curl);
-						$http_code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
-						$err = curl_error($curl);
-						$curl = null;
-
-						$data = (!$err && $response) ? json_decode($response, true) : null;
-
-						// Solo degradamos si la API responde JSON válido confirmando explícitamente valid === false
-						// Si cae la red, da 5xx/410/HTML o cierra el servicio, mantenemos el PRO local
-						if ($http_code === 200 && is_array($data) && array_key_exists('valid', $data)) {
-							if ($data['valid'] === true) {
-								$_SESSION['rol'] = 'pro';
-								$_SESSION['license_checked_at'] = time();
-							} else {
-								$_SESSION['rol'] = 'free';
-								$pdo->prepare("UPDATE usuarios SET rol = 'free' WHERE id = ?")->execute([$user_local['id']]);
-							}
-						} else {
-							$_SESSION['rol'] = 'pro';
-							$_SESSION['license_checked_at'] = time();
-						}
-					}
-				} else {
-					$_SESSION['rol'] = 'free';
-				}
-			} else {
-				$_SESSION['rol'] = 'free';
-			}
         } else {
             $_SESSION['user_id'] = 0;
             $_SESSION['nick']    = 'Invitado';
-            $_SESSION['rol']     = 'free'; 
+            $_SESSION['rol']     = 'pro';
             $_SESSION['estado']  = 'activo';
         }
     } catch (Exception $e) {
         $_SESSION['user_id'] = 0;
         $_SESSION['nick']    = 'Invitado';
-        $_SESSION['rol']     = 'free';
+        $_SESSION['rol']     = 'pro';
         $_SESSION['estado']  = 'activo';
     }
 }
