@@ -10,7 +10,8 @@ let allControlNets = [];
 let allUpscalers = [];
 let allAdetailers = [];
 let loadedLoras = []; 
-let filteredLoras = []; 
+let filteredLoras = [];
+let loadedRefMods = []; 
 
 // --- MÓDULO: OLLAMA ---
 async function cargarModelosOllama() {
@@ -191,6 +192,10 @@ async function loadModelsAndLoras() {
         fdLoras.append('action', 'get_loras');
         const resLoras = await fetch('procesar.php', { method: 'POST', body: fdLoras });
         const dataLoras = await resLoras.json();
+		if (Array.isArray(dataLoras.refmods)) {
+			loadedRefMods = dataLoras.refmods;
+			if (typeof refreshRefModSelects === 'function') refreshRefModSelects();
+		}
         if (dataLoras.loras && dataLoras.loras.length > 0) {
             loadedLoras = dataLoras.loras;
             updateLoraFilter(document.getElementById('selector').value); 
@@ -527,6 +532,7 @@ function updateLoraFilter(category) {
     }
 
     // 4. Actualizamos visualmente todos los desplegables de LoRAs de la interfaz
+	if (typeof syncRefModsWithSelectedModel === 'function') syncRefModsWithSelectedModel();
     const selects = document.querySelectorAll('.lora-selector');
     if (!selects.length) return;
 
@@ -557,6 +563,11 @@ async function actualizarLorasSilenciosamente() {
         fdLoras.append('action', 'get_loras');
         const resLoras = await fetch('procesar.php', { method: 'POST', body: fdLoras });
         const dataLoras = await resLoras.json();
+		
+		if (Array.isArray(dataLoras.refmods)) {
+			loadedRefMods = dataLoras.refmods;
+			if (typeof refreshRefModSelects === 'function') refreshRefModSelects();
+		}
         
         if (dataLoras.loras && dataLoras.loras.length > 0) {
             // 1. Actualizamos tu array maestro global
@@ -1893,4 +1904,219 @@ window.aplicarModeloYLoras = async function(targetModelName, lorasArray = [], on
         if (loraUI) loraUI.classList.add('d-none');
         addLoraRow();
     }
+};
+
+// ==============================================================================
+// --- MÓDULO: REFMODS DE MINIMAX H3 (UI CONDICIONAL) ---
+// ==============================================================================
+function _tRefMod(key, fallback) {
+    return (typeof GartyLang !== 'undefined' && GartyLang[key]) ? GartyLang[key] : fallback;
+}
+
+function ensureRefModContainer() {
+    let cont = document.getElementById('refmodContainer');
+    if (cont) return cont;
+
+    const loraCont = document.getElementById('loraContainer');
+    if (!loraCont) return null;
+
+    const html = `
+    <div id="refmodContainer" class="mb-3 p-2 rounded border border-info" style="display: none; background: rgba(13, 202, 240, 0.05);">
+        <div class="d-flex justify-content-between align-items-center">
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input border-info" type="checkbox" id="refmodToggle" onchange="toggleRefModUI()">
+                <label class="form-check-label text-info fw-bold small" for="refmodToggle">
+                    <i class="bi bi-layers-half me-1"></i> ${_tRefMod('refmod_title', 'RefMods (MiniMax H3)')}
+                </label>
+            </div>
+            <span class="badge bg-dark border border-info text-info" id="refmodCountBadge" style="font-size: 0.7rem;">0 ${_tRefMod('refmod_avail', 'disponibles')}</span>
+        </div>
+        <div id="refmodUI" class="d-none mt-2 pt-2 border-top border-secondary">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                <div class="input-group input-group-sm" style="max-width: 195px;" title="${_tRefMod('refmod_retention_title', 'Fuerza maestra de retención')}">
+                    <span class="input-group-text bg-dark border-secondary text-info fw-bold">${_tRefMod('refmod_retention_lbl', 'Retention')}</span>
+                    <input type="number" id="refmodRetention" class="form-control bg-dark text-light border-secondary" value="1.0" min="0.0" max="1.0" step="0.05">
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-info py-1 px-2" onclick="addRefModRow()">
+                    <i class="bi bi-plus-lg"></i> ${_tRefMod('refmod_btn_add', 'Añadir RefMod')}
+                </button>
+            </div>
+            <div id="refmodsWrapper"></div>
+        </div>
+    </div>`;
+
+    loraCont.insertAdjacentHTML('afterend', html);
+    return document.getElementById('refmodContainer');
+}
+
+window.toggleRefModUI = function() {
+    const toggle = document.getElementById('refmodToggle');
+    const ui = document.getElementById('refmodUI');
+    const wrapper = document.getElementById('refmodsWrapper');
+    if (!toggle || !ui) return;
+
+    ui.classList.toggle('d-none', !toggle.checked);
+    if (toggle.checked && wrapper && wrapper.querySelectorAll('.refmod-row').length === 0) {
+        addRefModRow();
+    }
+};
+
+window.addRefModRow = function(presetItem = null) {
+    const wrapper = document.getElementById('refmodsWrapper');
+    if (!wrapper) return;
+    if (wrapper.querySelectorAll('.refmod-row').length >= 8) {
+        SwalDark.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'info',
+            title: _tRefMod('refmod_max_limit', 'Máximo 8 RefMods simultáneos'),
+            showConfirmButton: false,
+            timer: 2000
+        });
+        return;
+    }
+
+    const optEmpty = loadedRefMods.length > 0
+        ? _tRefMod('opt_no_refmod', '-- Sin RefMod --')
+        : _tRefMod('opt_no_refmod_folder', '-- Sin RefMods en models/refmods --');
+    let optionsHtml = `<option value="">${optEmpty}</option>`;
+    loadedRefMods.forEach(rm => {
+        optionsHtml += `<option value="${rm}">${rm}</option>`;
+    });
+
+    const row = document.createElement('div');
+    row.className = 'row g-1 mb-2 align-items-center refmod-row';
+    row.innerHTML = `
+        <div class="col-5 d-flex">
+            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 me-1" onclick="this.closest('.refmod-row').remove()" title="${_tRefMod('refmod_btn_rmv', 'Quitar RefMod')}"><i class="bi bi-x"></i></button>
+            <select class="form-select form-select-sm bg-dark text-light border-secondary refmod-selector">${optionsHtml}</select>
+        </div>
+        <div class="col-2">
+            <div class="input-group input-group-sm" title="${_tRefMod('refmod_title_str', 'Fuerza del RefMod (0.0 a 1.0)')}">
+                <span class="input-group-text bg-dark border-secondary text-warning px-1 fw-bold">F</span>
+                <input type="number" class="form-control bg-dark text-light border-secondary px-1 refmod-strength" value="1.0" min="0.0" max="1.0" step="0.05">
+            </div>
+        </div>
+        <div class="col-2">
+            <div class="input-group input-group-sm" title="${_tRefMod('refmod_title_copies', 'Copias a inyectar')}">
+                <span class="input-group-text bg-dark border-secondary text-info px-1 fw-bold">x</span>
+                <input type="number" class="form-control bg-dark text-light border-secondary px-1 refmod-copies" value="1" min="1" max="10" step="1">
+            </div>
+        </div>
+        <div class="col-3">
+            <select class="form-select form-select-sm bg-dark text-light border-secondary refmod-components" title="${_tRefMod('refmod_title_comp', 'Modalidad a cargar')}">
+                <option value="All" selected>${_tRefMod('refmod_comp_all', 'Todo')}</option>
+                <option value="Visual">${_tRefMod('refmod_comp_visual', 'Visual')}</option>
+                <option value="Audio">${_tRefMod('refmod_comp_audio', 'Audio')}</option>
+            </select>
+        </div>
+        <div class="col-12 mt-1 d-flex align-items-center gap-2">
+            <img class="refmod-preview-img rounded border border-info shadow-sm" src="" style="display:none; width: 48px; height: 48px; object-fit: cover; cursor: zoom-in;" onclick="if(typeof abrirVisor === 'function') abrirVisor(this.src)" title="${_tRefMod('refmod_preview_title', 'Clic para ampliar vista previa')}">
+            <span class="badge bg-secondary text-info border border-info refmod-trigger-badge text-wrap text-break" style="display:none; cursor:pointer; text-align: left;" title="${_tRefMod('lora_title_add', 'Clic para añadir al prompt')}"></span>
+        </div>`;
+
+    wrapper.appendChild(row);
+
+    const selectEl = row.querySelector('.refmod-selector');
+    const previewImg = row.querySelector('.refmod-preview-img');
+    const triggerBadge = row.querySelector('.refmod-trigger-badge');
+
+    selectEl.addEventListener('change', function() {
+        const rmName = this.value;
+        if (triggerBadge) triggerBadge.style.display = 'none';
+        if (previewImg) { previewImg.style.display = 'none'; previewImg.src = ''; }
+        if (!rmName) return;
+
+        const fd = new FormData();
+        fd.append('action', 'get_lora_trigger');
+        fd.append('lora_name', rmName);
+        fd.append('is_refmod', '1');
+
+        fetch('procesar.php', { method: 'POST', body: fd })
+        .then(r => r.text())
+        .then(text => {
+            try {
+                const data = JSON.parse(text);
+                if (data.preview && previewImg) {
+                    previewImg.src = data.preview;
+                    previewImg.style.display = 'inline-block';
+                }
+                if (data.triggers && data.triggers.trim() !== '' && triggerBadge) {
+                    triggerBadge.innerText = "✨ " + _tRefMod('lora_lbl_triggers', 'Triggers') + ": " + data.triggers;
+                    triggerBadge.style.display = 'inline-block';
+                    triggerBadge.onclick = function() {
+                        const isDirect = document.getElementById('modoDirectoToggle')?.checked;
+                        const posBox = document.getElementById('posContent');
+                        const descBox = document.getElementById('descripcion');
+
+                        if (isDirect && posBox) {
+                            const actual = posBox.innerText.trim();
+                            posBox.innerText = actual ? (actual + ', ' + data.triggers) : data.triggers;
+                        } else if (descBox) {
+                            const actual = descBox.value.trim();
+                            descBox.value = actual ? (actual + ', ' + data.triggers) : data.triggers;
+                        } else {
+                            navigator.clipboard.writeText(data.triggers);
+                        }
+                        SwalDark.fire({
+                            toast: true,
+                            position: 'top-end',
+                            icon: 'success',
+                            title: _tRefMod('lora_msg_trig_copied', 'Trigger añadido'),
+                            text: data.triggers,
+                            showConfirmButton: false,
+                            timer: 2000
+                        });
+                    };
+                }
+            } catch (e) {}
+        }).catch(() => {});
+    });
+
+    if (presetItem) {
+        if (selectEl && presetItem.name) {
+            if (!Array.from(selectEl.options).some(o => o.value === presetItem.name)) {
+                selectEl.add(new Option(presetItem.name, presetItem.name));
+            }
+            selectEl.value = presetItem.name;
+            selectEl.dispatchEvent(new Event('change'));
+        }
+        if (presetItem.strength !== undefined) row.querySelector('.refmod-strength').value = presetItem.strength;
+        if (presetItem.copies !== undefined) row.querySelector('.refmod-copies').value = presetItem.copies;
+        if (presetItem.components) row.querySelector('.refmod-components').value = presetItem.components;
+    }
+};
+
+window.refreshRefModSelects = function() {
+    const badge = document.getElementById('refmodCountBadge');
+    if (badge) badge.textContent = `${loadedRefMods.length} ${_tRefMod('refmod_avail', 'disponibles')}`;
+
+    const optEmpty = loadedRefMods.length > 0
+        ? _tRefMod('opt_no_refmod', '-- Sin RefMod --')
+        : _tRefMod('opt_no_refmod_folder', '-- Sin RefMods en models/refmods --');
+    document.querySelectorAll('.refmod-selector').forEach(select => {
+        const currentVal = select.value;
+        select.innerHTML = `<option value="">${optEmpty}</option>`;
+        loadedRefMods.forEach(rm => {
+            select.add(new Option(rm, rm));
+        });
+        if (currentVal && loadedRefMods.includes(currentVal)) {
+            select.value = currentVal;
+        }
+    });
+};
+
+window.syncRefModsWithSelectedModel = function() {
+    const cont = ensureRefModContainer();
+    if (!cont) return;
+
+    const modelSel = document.getElementById('modelSelector');
+    const opt = (modelSel && modelSel.selectedIndex >= 0) ? modelSel.options[modelSel.selectedIndex] : null;
+    const firma = opt && !opt.disabled && opt.value !== ''
+        ? (opt.text + ' ' + opt.value + ' ' + (opt.dataset?.archivo || '')).toLowerCase()
+        : '';
+
+    const esMinimax = firma.includes('minimax');
+    cont.style.display = esMinimax ? 'block' : 'none';
+    if (esMinimax) refreshRefModSelects();
 };

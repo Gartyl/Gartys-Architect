@@ -258,6 +258,24 @@ return [
 	'notif_batch_done_msg' => "Totes les imatges han estat processades.",
 	'swal_xray_ok_title' => "⚡ Raigs X completat",
 	'swal_xray_ok_text' => "Prompt i paràmetres tècnics extrets del PNG.",
+	
+	// --- REFMODS (MINIMAX H3) ---
+    'refmod_title' => "RefMods (MiniMax H3)",
+    'refmod_avail' => "disponibles",
+    'refmod_retention_lbl' => "Retenció",
+    'refmod_retention_title' => "Força mestra de retenció (1.0 = identitat completa, 0.7 = parcial, 0.4 = estil)",
+    'refmod_btn_add' => "Afegir RefMod",
+    'refmod_max_limit' => "Màxim 8 RefMods simultanis",
+    'opt_no_refmod' => "-- Sense RefMod --",
+    'opt_no_refmod_folder' => "-- Sense RefMods a models/refmods --",
+    'refmod_btn_rmv' => "Treure RefMod",
+    'refmod_title_str' => "Força del RefMod (0.0 a 1.0)",
+    'refmod_title_copies' => "Còpies a injectar (1 normal, 2-3 més fort, més consum de VRAM)",
+    'refmod_title_comp' => "Modalitat a carregar",
+    'refmod_comp_all' => "Tot",
+    'refmod_comp_visual' => "Visual",
+    'refmod_comp_audio' => "Àudio",
+	'refmod_preview_title' => "Clic per ampliar la vista prèvia",
     
     // ==============================================================================
     // 04. BOTONES, CONTROLES E INTERRUPTORES

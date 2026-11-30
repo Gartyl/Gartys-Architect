@@ -166,7 +166,8 @@ try {
             break;
     }
 
-} catch (Exception $e) { 
+} catch (\Throwable $e) { 
+    if (ob_get_length()) ob_clean();
     echo json_encode(['error' => __('err_backend_general') . ' ' . $e->getMessage()]); 
 }
 ?>

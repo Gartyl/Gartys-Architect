@@ -258,6 +258,24 @@ return [
 	'notif_batch_done_msg' => "All images have been processed.",
 	'swal_xray_ok_title' => "⚡ X-Ray completed",
 	'swal_xray_ok_text' => "Prompt and technical parameters extracted from PNG.",
+	
+	// --- REFMODS (MINIMAX H3) ---
+    'refmod_title' => "RefMods (MiniMax H3)",
+    'refmod_avail' => "available",
+    'refmod_retention_lbl' => "Retention",
+    'refmod_retention_title' => "Master retention strength (1.0 = full identity, 0.7 = partial, 0.4 = style)",
+    'refmod_btn_add' => "Add RefMod",
+    'refmod_max_limit' => "Maximum 8 simultaneous RefMods",
+    'opt_no_refmod' => "-- No RefMod --",
+    'opt_no_refmod_folder' => "-- No RefMods in models/refmods --",
+    'refmod_btn_rmv' => "Remove RefMod",
+    'refmod_title_str' => "RefMod strength (0.0 to 1.0)",
+    'refmod_title_copies' => "Copies to inject (1 normal, 2-3 stronger, higher VRAM usage)",
+    'refmod_title_comp' => "Modality to load",
+    'refmod_comp_all' => "All",
+    'refmod_comp_visual' => "Visual",
+    'refmod_comp_audio' => "Audio",
+	'refmod_preview_title' => "Click to enlarge preview",
     
     // ==============================================================================
     // 04. BOTONES, CONTROLES E INTERRUPTORES

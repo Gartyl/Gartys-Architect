@@ -258,6 +258,24 @@ return [
 	'notif_batch_done_msg' => "Todas las imágenes han sido procesadas.",
 	'swal_xray_ok_title' => "⚡ Rayos X completado",
 	'swal_xray_ok_text' => "Prompt y parámetros técnicos extraídos del PNG.",
+	
+	// --- REFMODS (MINIMAX H3) ---
+    'refmod_title' => "RefMods (MiniMax H3)",
+    'refmod_avail' => "disponibles",
+    'refmod_retention_lbl' => "Retención",
+    'refmod_retention_title' => "Fuerza maestra de retención (1.0 = identidad completa, 0.7 = parcial, 0.4 = estilo)",
+    'refmod_btn_add' => "Añadir RefMod",
+    'refmod_max_limit' => "Máximo 8 RefMods simultáneos",
+    'opt_no_refmod' => "-- Sin RefMod --",
+    'opt_no_refmod_folder' => "-- Sin RefMods en models/refmods --",
+    'refmod_btn_rmv' => "Quitar RefMod",
+    'refmod_title_str' => "Fuerza del RefMod (0.0 a 1.0)",
+    'refmod_title_copies' => "Copias a inyectar (1 normal, 2-3 más fuerte, mayor consumo de VRAM)",
+    'refmod_title_comp' => "Modalidad a cargar",
+    'refmod_comp_all' => "Todo",
+    'refmod_comp_visual' => "Visual",
+    'refmod_comp_audio' => "Audio",
+	'refmod_preview_title' => "Clic para ampliar vista previa",
     
     // ==============================================================================
     // 04. BOTONES, CONTROLES E INTERRUPTORES

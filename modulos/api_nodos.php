@@ -1,6 +1,6 @@
 <?php
 // ==============================================================================
-// --- MÓDULO NODOS: LECTURA DE MODELOS Y LORAS DESDE COMFYUI ---
+// --- MÓDULO NODOS: LECTURA DE MODELOS, LORAS Y REFMODS DESDE COMFYUI ---
 // ==============================================================================
 
 if ($action === 'get_checkpoints') {
@@ -20,7 +20,7 @@ if ($action === 'get_checkpoints') {
     $unets = [];
     $controlnets = [];
     $upscalers = [];
-	$adetailers = [];
+    $adetailers = [];
     
     if ($res_json) {
         $res = json_decode($res_json, true);
@@ -62,7 +62,7 @@ if ($action === 'get_checkpoints') {
         if (isset($res['UpscaleModelLoader']['input']['required']['model_name'][0]) && is_array($res['UpscaleModelLoader']['input']['required']['model_name'][0])) {
             $upscalers = array_merge($upscalers, $res['UpscaleModelLoader']['input']['required']['model_name'][0]);
         }
-		if (isset($res['UltralyticsDetectorProvider']['input']['required']['model_name'][0]) && is_array($res['UltralyticsDetectorProvider']['input']['required']['model_name'][0])) {
+        if (isset($res['UltralyticsDetectorProvider']['input']['required']['model_name'][0]) && is_array($res['UltralyticsDetectorProvider']['input']['required']['model_name'][0])) {
             $adetailers = array_merge($adetailers, $res['UltralyticsDetectorProvider']['input']['required']['model_name'][0]);
         }
         
@@ -106,7 +106,6 @@ if ($action === 'get_checkpoints') {
     sort($todos_los_modelos, SORT_NATURAL | SORT_FLAG_CASE);
     sort($controlnets, SORT_NATURAL | SORT_FLAG_CASE);
     sort($upscalers, SORT_NATURAL | SORT_FLAG_CASE);
-    // Ordenamos también los nuevos modelos de ADetailer si lo deseas
     if (is_array($adetailers)) { sort($adetailers, SORT_NATURAL | SORT_FLAG_CASE); }
     
     echo json_encode([
@@ -132,38 +131,63 @@ if ($action === 'get_loras') {
     $res_json = curl_exec($ch);
     
     $loras = [];
+    $refmods = [];
     if ($res_json) {
         $res = json_decode($res_json, true);
         if (isset($res['LoraLoader']['input']['required']['lora_name'][0])) {
             $loras = $res['LoraLoader']['input']['required']['lora_name'][0];
         }
+        if (isset($res['MiniMaxH3RefModsLoader']['input']['required']['mod_1'][0])) {
+            $raw_rm = $res['MiniMaxH3RefModsLoader']['input']['required']['mod_1'][0];
+            if (is_array($raw_rm)) {
+                $refmods = array_values(array_filter($raw_rm, function($item) {
+                    return is_string($item) && $item !== '' && strtolower($item) !== '(none)';
+                }));
+            }
+        }
     }
     
     if (isset($is_admin) && !$is_admin) { 
-        $loras = filter_admin_folders($loras); 
+        $loras = filter_admin_folders($loras);
+        $refmods = filter_admin_folders($refmods);
     }
     
     $loras_ordenados = array_values($loras);
     sort($loras_ordenados, SORT_NATURAL | SORT_FLAG_CASE);
+
+    $refmods_ordenados = array_values($refmods);
+    sort($refmods_ordenados, SORT_NATURAL | SORT_FLAG_CASE);
     
-    echo json_encode(['loras' => $loras_ordenados]);
+    echo json_encode(['loras' => $loras_ordenados, 'refmods' => $refmods_ordenados]);
     exit();
 }
 
 if ($action === 'get_lora_trigger') {
     $lora_name = $_POST['lora_name'] ?? '';
+    $is_refmod = isset($_POST['is_refmod']) && ($_POST['is_refmod'] === '1' || $_POST['is_refmod'] === 'true');
     $base_dir = defined('COMFY_MODELS_DIR') ? rtrim(COMFY_MODELS_DIR, '/\\') : 'C:/ComfyUI/models';
     
     $lora_name = trim($lora_name);
     $lora_name = str_replace('\\', '/', $lora_name);
+    $lora_name = ltrim(str_replace('..', '', $lora_name), '/');
 
-    $filepath = rtrim($base_dir, '/') . '/loras/' . ltrim($lora_name, '/');
-    if (!file_exists($filepath)) {
-        $filepath = rtrim($base_dir, '/') . '/Lora/' . ltrim($lora_name, '/');
+    if ($is_refmod) {
+        $rm_base = rtrim($base_dir, '/') . '/refmods/' . $lora_name;
+        $filepath = $rm_base;
+        if (!file_exists($filepath) && file_exists($rm_base . '.safetensors')) {
+            $filepath = $rm_base . '.safetensors';
+        } elseif (!file_exists($filepath) && file_exists($rm_base . '.pt')) {
+            $filepath = $rm_base . '.pt';
+        }
+    } else {
+        $filepath = rtrim($base_dir, '/') . '/loras/' . $lora_name;
+        if (!file_exists($filepath)) {
+            $filepath = rtrim($base_dir, '/') . '/Lora/' . $lora_name;
+        }
     }
 
     if (empty($lora_name) || !file_exists($filepath)) {
-        echo json_encode(['triggers' => '', 'debug_error' => __('err_lora_not_found') . ': ' . $filepath]); 
+        echo json_encode(['triggers' => '', 'preview' => '', 'debug_error' => __('err_lora_not_found') . ': ' . $filepath]); 
         exit();
     }
 
@@ -218,7 +242,7 @@ if ($action === 'get_lora_trigger') {
         $trigger_words = trim(file_get_contents($txt_filepath));
         echo json_encode([
             'triggers' => $trigger_words,
-			'preview'  => $preview_b64,
+            'preview'  => $preview_b64,
             'debug_exito' => 'Lectura desde archivo .txt gemelo',
             'debug_meta_keys' => ['manual_txt_override']
         ]);
@@ -240,14 +264,16 @@ if ($action === 'get_lora_trigger') {
                     $found_sc = [$sc_data['activation text']];
                 } elseif (!empty($sc_data['trigger_words'])) {
                     $found_sc = is_array($sc_data['trigger_words']) ? $sc_data['trigger_words'] : [$sc_data['trigger_words']];
+                } elseif (!empty($sc_data['prompt_hint'])) {
+                    $found_sc = is_array($sc_data['prompt_hint']) ? $sc_data['prompt_hint'] : [$sc_data['prompt_hint']];
                 }
                 $found_sc = array_values(array_unique(array_filter(array_map('trim', $found_sc))));
                 if (!empty($found_sc)) {
                     $res_str = implode(', ', $found_sc);
-                    @file_put_contents($txt_filepath, $res_str); // Lo guardamos en .txt para acelerar futuras cargas
+                    @file_put_contents($txt_filepath, $res_str);
                     echo json_encode([
                         'triggers' => $res_str,
-						'preview'  => $preview_b64,
+                        'preview'  => $preview_b64,
                         'debug_exito' => 'Extraído de sidecar JSON/Civitai',
                         'debug_meta_keys' => ['sidecar_json']
                     ]);
@@ -258,7 +284,7 @@ if ($action === 'get_lora_trigger') {
     }
 
     // ==============================================================================
-    // 3. ESCÁNER BINARIO DE CABECERA SAFETENSORS (Mejorado)
+    // 3. ESCÁNER BINARIO DE CABECERA SAFETENSORS (LoRAs y RefMods)
     // ==============================================================================
     $triggers = [];
     $meta = [];
@@ -283,8 +309,11 @@ if ($action === 'get_lora_trigger') {
     }
 
     if (!empty($meta)) {
-        // A) Campos directos de diferentes entrenadores (Kohya, AI-Toolkit, FluxGym, Swarm, etc.)
+        // A) Campos directos de diferentes entrenadores (RefMod, Kohya, AI-Toolkit, FluxGym, Swarm, etc.)
         $direct_keys = [
+            'prompt_hint',
+            'h3_prompt_hint',
+            'refmod_prompt_hint',
             'modelspec.trigger_phrase',
             'trigger_words',
             'trigger_word',
@@ -307,6 +336,22 @@ if ($action === 'get_lora_trigger') {
             }
         }
 
+        // A2) Si es RefMod y guarda prompt_hint dentro de un JSON interno en metadata
+        if (empty($triggers) && $is_refmod) {
+            foreach ($meta as $mv) {
+                if (is_string($mv) && strlen($mv) > 2 && $mv[0] === '{') {
+                    $sub = json_decode($mv, true);
+                    if (is_array($sub)) {
+                        foreach (['prompt_hint', 'trigger_phrase', 'trigger_words', 'subject'] as $subk) {
+                            if (!empty($sub[$subk]) && is_string($sub[$subk])) {
+                                $triggers[] = trim($sub[$subk]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // B) Extraer de ss_tag_frequency ORDENADO POR FRECUENCIA REAL (de más repetido a menos)
         if (empty($triggers) && !empty($meta['ss_tag_frequency'])) {
             $tags_por_carpeta = json_decode($meta['ss_tag_frequency'], true);
@@ -316,7 +361,7 @@ if ($action === 'get_lora_trigger') {
                     '1girl', '1boy', 'solo', 'highres', 'absurdres', 'masterpiece', 'best quality',
                     'looking at viewer', 'simple background', 'white background', 'black background',
                     'portrait', 'upper body', 'full body', 'cowboy shot', 'close-up', 'realistic',
-                    'photorealistic', ' blurry', 'depth of field', ' bokeh', 'smile', 'standing', 'sitting'
+                    'photorealistic', 'blurry', 'depth of field', 'bokeh', 'smile', 'standing', 'sitting'
                 ];
                 foreach ($tags_por_carpeta as $folder => $tag_list) {
                     if (is_array($tag_list)) {
@@ -329,10 +374,9 @@ if ($action === 'get_lora_trigger') {
                     }
                 }
                 if (!empty($acumulado)) {
-                    arsort($acumulado); // Ordenamos de mayor a menor frecuencia
+                    arsort($acumulado);
                     $max_count = reset($acumulado);
                     foreach ($acumulado as $tag => $count) {
-                        // Cogemos el más repetido y los que tengan al menos el 50% de presencia respecto al líder
                         if (count($triggers) === 0 || ($count >= $max_count * 0.5 && count($triggers) < 4)) {
                             $triggers[] = $tag;
                         }
@@ -355,13 +399,12 @@ if ($action === 'get_lora_trigger') {
                 }
             }
         }
-		
-		// D) Extraer de rutas de OneTrainer / training_datasets (ej. "/workspace/remote/OneTrainer/training_datasets/nombreTRIGGER\")
+        
+        // D) Extraer de rutas de OneTrainer / training_datasets
         if (empty($triggers)) {
             $meta_raw = json_encode($meta, JSON_UNESCAPED_SLASHES);
             if (preg_match('/training_datasets[\/\\\\]+([^"\/\\\\]+)/i', $meta_raw, $m_ot)) {
                 $ot_trigger = trim($m_ot[1]);
-                // Limpiamos por si lleva prefijo numérico tipo "10_trigger"
                 $ot_trigger = preg_replace('/^\d+_/', '', $ot_trigger);
                 if (!empty($ot_trigger) && !in_array(strtolower($ot_trigger), ['img', 'image', 'images', 'train', 'dataset', 'data'])) {
                     $triggers[] = $ot_trigger;
@@ -375,7 +418,7 @@ if ($action === 'get_lora_trigger') {
     // ==============================================================================
     // 4. FALLBACK AUTOMÁTICO A CIVITAI API POR HASH SHA256 (Y AUTO-GUARDADO EN .TXT)
     // ==============================================================================
-    if (empty($triggers) && filesize($filepath) < 1500000000) { // Solo si pesa menos de 1.5GB para no bloquear
+    if (empty($triggers) && filesize($filepath) < 1500000000) {
         @set_time_limit(60);
         $sha256 = @hash_file('sha256', $filepath);
         if ($sha256) {
@@ -397,23 +440,22 @@ if ($action === 'get_lora_trigger') {
                     }
                 }
                 
-				$triggers = array_values(array_unique(array_filter($triggers)));
+                $triggers = array_values(array_unique(array_filter($triggers)));
                 if (!empty($triggers)) {
                     @file_put_contents($txt_filepath, implode(', ', $triggers));
                 }
-		    }
+            }
         }
     }
 
     $final_str = implode(', ', $triggers);
     if ($final_str !== '' && !file_exists($txt_filepath)) {
-        // Cacheamos también en .txt los que salgan del binario para que la próxima vez sea instantáneo
         @file_put_contents($txt_filepath, $final_str);
     }
 
     echo json_encode([
         'triggers' => $final_str,
-		'preview'  => $preview_b64,
+        'preview'  => $preview_b64,
         'debug_exito' => __('msg_lora_fast_read'),
         'debug_meta_keys' => array_keys($meta)
     ]);

@@ -2249,6 +2249,23 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
             }
         });
     }
+	
+	// 2.5 BLOQUE DE REFMODS (MINIMAX H3)
+    const refmodCont = document.getElementById('refmodContainer');
+    const refmodToggle = document.getElementById('refmodToggle');
+    if (refmodCont && refmodCont.style.display !== 'none' && refmodToggle && refmodToggle.checked) {
+        const retEl = document.getElementById('refmodRetention');
+        if (retEl) fd.append('refmod_retention', retEl.value || '1.0');
+        document.querySelectorAll('.refmod-row').forEach(row => {
+            const rmVal = row.querySelector('.refmod-selector')?.value;
+            if (rmVal) {
+                fd.append('refmod_names[]', rmVal);
+                fd.append('refmod_strengths[]', row.querySelector('.refmod-strength')?.value || '1.0');
+                fd.append('refmod_copies[]', row.querySelector('.refmod-copies')?.value || '1');
+                fd.append('refmod_components[]', row.querySelector('.refmod-components')?.value || 'All');
+            }
+        });
+    }
 
     // 3. PARÁMETROS GENERALES Y EXTENSIONES GRÁFICAS
     const wInp = document.getElementById('imgWidth'); const hInp = document.getElementById('imgHeight');

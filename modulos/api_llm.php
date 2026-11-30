@@ -539,7 +539,7 @@ if (!empty($modelo_grafico_recibido) && $selector !== '[LLM]' && !$isChat) {
 
 // --- LÓGICA CONTEXTUAL MINIMAX H3 (PUENTE TÉCNICO DE ETIQUETAS Y MODO 2D/VÍDEO) ---
 $es_edicion_r2i_mm = false;
-if ($es_minimax_arq) {
+if ($es_minimax_arq && empty(trim($reglas_modelo ?? ''))) {
     $num_refs_arq = intval($_POST['num_ref_images'] ?? 0);
     if (preg_match_all('/(?:<\|image_(\d+)\|>|<Picture\s*(\d+)>)/i', $descripcion, $m_tags)) {
         $max_tag = max(array_map('intval', array_merge($m_tags[1], $m_tags[2])));

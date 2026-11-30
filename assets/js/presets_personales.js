@@ -56,6 +56,21 @@ async function savePersonalPreset() {
             loras.push({ name: sel.value, weight: weight.value });
         }
     });
+	
+	const refmods = [];
+	if (document.getElementById('refmodToggle')?.checked) {
+		  document.querySelectorAll('.refmod-row').forEach(row => {
+			  const name = row.querySelector('.refmod-selector')?.value;
+		  if (name) {
+			  refmods.push({
+				  name: name,
+				  strength: row.querySelector('.refmod-strength')?.value || '1.0',
+				  copies: row.querySelector('.refmod-copies')?.value || '1',
+				  components: row.querySelector('.refmod-components')?.value || 'All'
+			  });
+		  }
+		  });
+	}
 
     const posContentEl = document.getElementById('posContent');
     const negContentEl = document.getElementById('negContent');
@@ -88,7 +103,9 @@ async function savePersonalPreset() {
         scheduler: document.getElementById('schedulerInput') ? document.getElementById('schedulerInput').value : 'beta',
         seed: document.getElementById('seedInput') ? document.getElementById('seedInput').value : -1,
         flow_shift: document.getElementById('shiftInput') ? document.getElementById('shiftInput').value : '',
-        loras: loras
+        loras: loras,
+		refmod_retention: document.getElementById('refmodRetention')?.value || '1.0',
+		refmods: refmods
     };
 
     try {
@@ -252,6 +269,25 @@ function loadPersonalPreset() {
                 });
             }
         }
+		
+		if (typeof syncRefModsWithSelectedModel === 'function') syncRefModsWithSelectedModel();
+		  const rmWrapper = document.getElementById('refmodsWrapper');
+		  const rmToggle = document.getElementById('refmodToggle');
+		  const rmUI = document.getElementById('refmodUI');
+		  if (rmWrapper && rmToggle && rmUI) {
+			  rmWrapper.innerHTML = '';
+			  if (config.refmod_retention !== undefined && document.getElementById('refmodRetention')) {
+				  document.getElementById('refmodRetention').value = config.refmod_retention;
+			  }
+			  if (config.refmods && config.refmods.length > 0) {
+				  rmToggle.checked = true;
+				  rmUI.classList.remove('d-none');
+				  config.refmods.forEach(rm => addRefModRow(rm));
+			  } else {
+				  rmToggle.checked = false;
+				  rmUI.classList.add('d-none');
+			  }
+		}
         
         const engineUI = document.getElementById('engineUI');
         const engineToggle = document.getElementById('engineToggle');
