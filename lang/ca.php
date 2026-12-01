@@ -972,9 +972,9 @@ return [
     'adm_hlp_keepalive' => "Temps en VRAM (0 = Descarregar ràpid, -1 = Infinit)",
 	
 	'btn_donar'   => "Col·laborar",
-	'tit_donar'   => "Si Garty\'s Architect t\'estalvia temps, convida\'m a un cafè",
+	'tit_donar'   => "Si Garty's Architect t'estalvia temps, convida'm a un cafè",
 	'btn_soporte' => "Contacte",
-	'tit_soporte' => "Informar d\'un error o enviar un suggeriment",
+	'tit_soporte' => "Informar d'un error o enviar un suggeriment",
 
     // ==============================================================================
     // 10. MÓDULOS ESPECÍFICOS Y HERRAMIENTAS
@@ -1441,9 +1441,9 @@ return [
     'err_ollama_conn_fail_curl' => "Error de connexió amb Ollama. Error cURL:",
 	'err_reac_invalid_models' => "Un o tots dos models facials no existeixen o no pertanyen a l'usuari.",
 	'err_reac_invalid_name'   => "El nom del nou model no és vàlid.",
-	'err_pro_video'           => "L\'Estudi de Vídeo és exclusiu per a usuaris PRO.",
-	'err_pro_upscale_neural'  => "SeedVR2 i AuraSR GigaGAN són exclusius per a usuaris PRO. Usa l\'Escalat Clàssic o actualitza a PRO.",
-	'err_pro_lama'            => "L\'Esborrat Màgic (LaMa) és exclusiu per a usuaris PRO.",
+	'err_pro_video'           => "L'Estudi de Vídeo és exclusiu per a usuaris PRO.",
+	'err_pro_upscale_neural'  => "SeedVR2 i AuraSR GigaGAN són exclusius per a usuaris PRO. Usa l'Escalat Clàssic o actualitza a PRO.",
+	'err_pro_lama'            => "L'Esborrat Màgic (LaMa) és exclusiu per a usuaris PRO.",
 	'err_pro_benchmark'       => "El mode Benchmark és exclusiu per a usuaris PRO.",
 	'err_pro_multitray_limit' => "La versió gratuïta admet fins a 2 imatges de referència simultànies. Actualitza a PRO per usar-ne fins a 9.",
 	'err_pro_video' => "L'Estudi de Vídeo i la Taula de Mescles són exclusius per a usuaris PRO.",

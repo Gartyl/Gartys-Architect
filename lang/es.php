@@ -971,12 +971,12 @@ return [
 	'adm_ph_keepalive' => "Keep Alive (Ej: 10m, 0, -1)",
     'adm_hlp_keepalive' => "Tiempo en VRAM (0 = Descargar rápido, -1 = Infinito)",
 	
-	'btn_donar'   => "Support",
-	'tit_donar'   => "If Garty\'s Architect saves you time, buy me a coffee",
-	'btn_soporte' => "Contact",
-	'tit_soporte' => "Report a bug or send feedback",
-
-    // ==============================================================================
+	'btn_donar'   => "Apoyar",
+	'tit_donar'   => "Si Garty's Architect te ahorra tiempo, invítame a un café",
+	'btn_soporte' => "Contacto",
+	'tit_soporte' => "Reportar un fallo o enviar una sugerencia",
+	
+	// ==============================================================================
     // 10. MÓDULOS ESPECÍFICOS Y HERRAMIENTAS
     // ==============================================================================
     
