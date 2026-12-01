@@ -1780,7 +1780,7 @@ function updateUIForSelector(sel) {
             gpuDirectBtn.classList.remove('d-none');
             if (translateToggleBlock) { translateToggleBlock.classList.remove('d-none'); translateToggleBlock.classList.add('d-flex'); translateToggleBlock.style.setProperty('display', 'flex', 'important'); }
             if (translateLabel) translateLabel.innerHTML = '<i class="bi bi-translate"></i> ' + (typeof GartyLang !== 'undefined' ? GartyLang.ctrl_auto_trad3 : 'Auto-traducir Vídeo');
-            gpuDirectBtn.innerHTML = '<i class="bi bi-film"></i> Vídeo Directo';
+            gpuDirectBtn.innerHTML = '<i class="bi bi-film"></i> ' + (typeof GartyLang !== 'undefined' && GartyLang.btn_video_directo ? GartyLang.btn_video_directo : 'Vídeo Directo');
         } else {
             gpuDirectBtn.classList.remove('d-none');
             if (translateToggleBlock) { translateToggleBlock.classList.remove('d-none'); translateToggleBlock.classList.add('d-flex'); translateToggleBlock.style.setProperty('display', 'flex', 'important'); }

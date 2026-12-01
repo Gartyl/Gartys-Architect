@@ -387,6 +387,7 @@ return [
     'btn_wildcards' => "Wildcards",
     'btn_yes_delete' => "Sí, eliminar",
     'btn_yes_hide' => "Sí, ocultar",
+	'btn_video_directo' => 'Vídeo Directe',
     'ctrl_ad_pure_mode' => "Mode Pur",
     'ctrl_auto_trad1' => "Auto-traduir la idea a l'Anglès",
     'ctrl_auto_trad2' => "Auto-traduir a l'Anglès el \"Renderitzat Directe\"",
