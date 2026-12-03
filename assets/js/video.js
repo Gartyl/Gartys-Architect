@@ -418,7 +418,9 @@ async function ejecutarMesaDeMezclas() {
 
 window.recalcularImagenVideo = function() {
     if (window.rawUploadedDataUrl && document.getElementById('selector').value === '[VIDEO]') {
-        if (typeof setBaseImageFromDataUrl === 'function') setBaseImageFromDataUrl(window.rawUploadedDataUrl);
+        if (typeof setBaseImageFromDataUrl === 'function') {
+            setBaseImageFromDataUrl(window.rawUploadedDataUrl, window.rawUploadedFileName || '', true);
+        }
     }
 };
 

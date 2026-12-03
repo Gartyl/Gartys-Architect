@@ -476,14 +476,14 @@ window.renderizarAdjuntosChat = function() {
     }
 };
 
-function setBaseImageFromDataUrl(dataUrl, fileName = '') {
+function setBaseImageFromDataUrl(dataUrl, fileName = '', isRecalc = false) {
     // =========================================================================
-    // --- NUEVO: ESCUDO INTERCEPTOR CONTROLADO POR INTERRUPTOR ---
+    // --- ESCUDO INTERCEPTOR CONTROLADO POR INTERRUPTOR ---
     // =========================================================================
     const multiInputToggle = document.getElementById('multiInputToggle');
     const isMultiInputActive = multiInputToggle && multiInputToggle.checked;
 
-    if (isMultiInputActive) {
+    if (isMultiInputActive && !isRecalc) {
         if (typeof window.agregarImagenABandeja === 'function') {
             window.agregarImagenABandeja(dataUrl);
             
@@ -496,20 +496,32 @@ function setBaseImageFromDataUrl(dataUrl, fileName = '') {
     // =========================================================================
 
     window.rawUploadedDataUrl = dataUrl;
+    if (!isRecalc) {
+        window.rawUploadedFileName = fileName || '';
+    } else if (!fileName && window.rawUploadedFileName) {
+        fileName = window.rawUploadedFileName;
+    }
+
     const img = new Image();
     img.onload = () => {
         const sel = document.getElementById('selector').value; 
         let width = img.width; let height = img.height; 
-		// Reducimos el tamaño a 768px solo para Visión, acelerando a Ollama y evitando cuelgues
-		const MAX_DIM = (sel === '[CHAT]') ? 768 : 1280; 
+        // Reducimos el tamaño a 768px solo para Visión, acelerando a Ollama y evitando cuelgues
+        const MAX_DIM = (sel === '[CHAT]') ? 768 : 1280; 
         const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d');
         
         if (sel === '[VIDEO]') {
             const optimizeToggle = document.getElementById('videoOptimizeToggle');
             const isOptimized = optimizeToggle ? optimizeToggle.checked : false; 
             if (isOptimized) {
-                const targetRes = document.getElementById('video_aspect_ratio').value; 
-                const [targetWidth, targetHeight] = targetRes.split('x').map(Number);
+                const wInput = parseInt(document.getElementById('vidWidth')?.value);
+                const hInput = parseInt(document.getElementById('vidHeight')?.value);
+                const targetRes = document.getElementById('video_aspect_ratio')?.value || '832x480';
+                const [fallbackW, fallbackH] = targetRes.split('x').map(Number);
+
+                const targetWidth = (!isNaN(wInput) && wInput > 0) ? wInput : (fallbackW || 832);
+                const targetHeight = (!isNaN(hInput) && hInput > 0) ? hInput : (fallbackH || 480);
+
                 width = targetWidth; height = targetHeight; canvas.width = width; canvas.height = height;
                 const scale = Math.min(targetWidth / img.width, targetHeight / img.height);
                 const drawWidth = img.width * scale; const drawHeight = img.height * scale;
@@ -545,7 +557,7 @@ function setBaseImageFromDataUrl(dataUrl, fileName = '') {
         const defaultImgText = (typeof GartyLang !== 'undefined' && GartyLang.msg_img_loaded) ? GartyLang.msg_img_loaded : 'Imagen cargada';
         const displayImgName = fileName ? fileName : defaultImgText;
 
-        // --- NUEVO: GESTIÓN DE BADGES PARA CHAT, LLM Y VISIÓN ---
+        // --- GESTIÓN DE BADGES PARA CHAT, LLM Y VISIÓN ---
         if (sel === '[CHAT]') {
             if (visorContainer) visorContainer.style.display = 'none';
             window.chatImagesList = window.chatImagesList || [];
@@ -583,45 +595,55 @@ function setBaseImageFromDataUrl(dataUrl, fileName = '') {
         
         window.updateCursor(); 
 
-        const startDraw = (ev) => {
-            isDrawing = true;
-            const rect = maskCanvas.getBoundingClientRect();
-            const clientX = ev.clientX || (ev.touches && ev.touches[0].clientX);
-            const clientY = ev.clientY || (ev.touches && ev.touches[0].clientY);
-            lastX = (clientX - rect.left) * (maskCanvas.width / rect.width);
-            lastY = (clientY - rect.top) * (maskCanvas.height / rect.height);
-        };
+        if (!maskCanvas.dataset.eventsBound) {
+            const startDraw = (ev) => {
+                isDrawing = true;
+                const rect = maskCanvas.getBoundingClientRect();
+                const clientX = ev.clientX || (ev.touches && ev.touches[0].clientX);
+                const clientY = ev.clientY || (ev.touches && ev.touches[0].clientY);
+                lastX = (clientX - rect.left) * (maskCanvas.width / rect.width);
+                lastY = (clientY - rect.top) * (maskCanvas.height / rect.height);
+            };
 
-        const draw = (ev) => {
-            if (!isDrawing) return;
-            ev.preventDefault(); 
-            const rect = maskCanvas.getBoundingClientRect();
-            const clientX = ev.clientX || (ev.touches && ev.touches[0].clientX);
-            const clientY = ev.clientY || (ev.touches && ev.touches[0].clientY);
-            const x = (clientX - rect.left) * (maskCanvas.width / rect.width);
-            const y = (clientY - rect.top) * (maskCanvas.height / rect.height);
-            
-            maskCtx.lineWidth = document.getElementById('brushSize').value;
-            
-            if (window.isErasing) maskCtx.globalCompositeOperation = 'destination-out';
-            else { maskCtx.globalCompositeOperation = 'source-over'; maskCtx.strokeStyle = '#ff0000'; }
-            
-            maskCtx.beginPath(); maskCtx.moveTo(lastX, lastY); maskCtx.lineTo(x, y); maskCtx.stroke();
-            lastX = x; lastY = y; hasMaskStrokes = true;
-        };
+            const draw = (ev) => {
+                if (!isDrawing) return;
+                ev.preventDefault(); 
+                const rect = maskCanvas.getBoundingClientRect();
+                const clientX = ev.clientX || (ev.touches && ev.touches[0].clientX);
+                const clientY = ev.clientY || (ev.touches && ev.touches[0].clientY);
+                const x = (clientX - rect.left) * (maskCanvas.width / rect.width);
+                const y = (clientY - rect.top) * (maskCanvas.height / rect.height);
+                
+                maskCtx.lineWidth = document.getElementById('brushSize').value;
+                
+                if (window.isErasing) maskCtx.globalCompositeOperation = 'destination-out';
+                else { maskCtx.globalCompositeOperation = 'source-over'; maskCtx.strokeStyle = '#ff0000'; }
+                
+                maskCtx.beginPath(); maskCtx.moveTo(lastX, lastY); maskCtx.lineTo(x, y); maskCtx.stroke();
+                lastX = x; lastY = y; hasMaskStrokes = true;
+            };
 
-        const stopDraw = () => { 
-            if (isDrawing) { isDrawing = false; window.saveMaskState(); }
-        };
-        
+            const stopDraw = () => { 
+                if (isDrawing) { isDrawing = false; window.saveMaskState(); }
+            };
+
+            maskCanvas.addEventListener('mousedown', startDraw);
+            maskCanvas.addEventListener('mousemove', draw);
+            maskCanvas.addEventListener('mouseup', stopDraw);
+            maskCanvas.addEventListener('mouseout', stopDraw);
+            maskCanvas.addEventListener('touchstart', startDraw, {passive: false});
+            maskCanvas.addEventListener('touchmove', draw, {passive: false});
+            maskCanvas.addEventListener('touchend', stopDraw);
+
+            maskCanvas.dataset.eventsBound = '1';
+        }
+
         window.maskStep = -1; window.saveMaskState();
 
-        maskCanvas.addEventListener('mousedown', startDraw); maskCanvas.addEventListener('mousemove', draw);
-        maskCanvas.addEventListener('mouseup', stopDraw); maskCanvas.addEventListener('mouseout', stopDraw);
-        maskCanvas.addEventListener('touchstart', startDraw, {passive: false}); maskCanvas.addEventListener('touchmove', draw, {passive: false}); maskCanvas.addEventListener('touchend', stopDraw);
-
         updateUIForSelector(sel);
-        document.getElementById('imgPreviewContainer').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (!isRecalc && imgPreviewContainer) {
+            imgPreviewContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
     };
     img.src = dataUrl;
 }
