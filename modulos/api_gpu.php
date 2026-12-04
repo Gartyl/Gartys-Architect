@@ -566,6 +566,51 @@ function inyectarComposicionMascaraNativa(&$workflow, $dest_img_ref, $src_img_re
 }
 
 // ==============================================================================
+// --- HELPER: ADAPTADOR AUTOMÁTICO DE TEXT ENCODERS (SAFETENSORS <-> GGUF) ---
+// ==============================================================================
+function normalizarCargadoresClipGGUF(&$workflow) {
+    if (!is_array($workflow)) return;
+
+    $mapa_a_gguf = [
+        'CLIPLoader'          => 'CLIPLoaderGGUF',
+        'DualCLIPLoader'      => 'DualCLIPLoaderGGUF',
+        'TripleCLIPLoader'    => 'TripleCLIPLoaderGGUF',
+        'QuadrupleCLIPLoader' => 'QuadrupleCLIPLoaderGGUF'
+    ];
+    $mapa_a_nativo = array_flip($mapa_a_gguf);
+    $claves_clip = ['clip_name', 'clip_name1', 'clip_name2', 'clip_name3', 'clip_name4'];
+
+    foreach ($workflow as &$nodo) {
+        if (!isset($nodo['class_type'], $nodo['inputs']) || !is_array($nodo['inputs'])) {
+            continue;
+        }
+
+        $ct = $nodo['class_type'];
+        if (!isset($mapa_a_gguf[$ct]) && !isset($mapa_a_nativo[$ct])) {
+            continue;
+        }
+
+        $usa_gguf = false;
+        foreach ($claves_clip as $clave) {
+            if (!empty($nodo['inputs'][$clave]) && is_string($nodo['inputs'][$clave])) {
+                if (str_ends_with(strtolower(trim($nodo['inputs'][$clave])), '.gguf')) {
+                    $usa_gguf = true;
+                    break;
+                }
+            }
+        }
+
+        if ($usa_gguf && isset($mapa_a_gguf[$ct])) {
+            $nodo['class_type'] = $mapa_a_gguf[$ct];
+            unset($nodo['inputs']['device']);
+        } elseif (!$usa_gguf && isset($mapa_a_nativo[$ct])) {
+            $nodo['class_type'] = $mapa_a_nativo[$ct];
+        }
+    }
+    unset($nodo);
+}
+
+// ==============================================================================
 // --- MÓDULO GPU: GENERACIÓN, EDICIÓN, VÍDEO Y ENSAMBLAJE DE WORKFLOWS ---
 // ==============================================================================
 
@@ -5671,6 +5716,9 @@ if ($action === 'generar_imagen') {
 
     EJECUTAR_COMFYUI:
 
+	// 🛡️ ADAPTADOR AUTOMÁTICO DE TEXT ENCODERS (Safetensors <-> GGUF)
+	normalizarCargadoresClipGGUF($workflow);
+
 	// 🛡️ NORMALIZADOR UNIVERSAL DE RUTAS Y MAYÚSCULAS DE LORAS PARA DISTRIBUCIÓN
 	if (isset($workflow) && is_array($workflow)) {
 		foreach ($workflow as $nid => &$ndata) {
@@ -6041,7 +6089,7 @@ if ($action === 'generar_imagen') {
                         
                         // Capturamos tanto 'not found' como 'not in list' (archivos faltantes)
                         if (strpos($msg_err, 'not found') !== false || strpos($msg_err, 'not in list') !== false || strpos($det_err, 'not in list') !== false) {
-                            if (preg_match("/['\"](.*?\.(safetensors|pth|onnx|pt|bin))['\"]/i", $det_err . ' ' . $msg_err, $coincidencias)) {
+                            if (preg_match("/['\"](.*?\.(safetensors|gguf|pth|onnx|pt|bin))['\"]/i", $det_err . ' ' . $msg_err, $coincidencias)) {	
                                 $archivo_faltante = $coincidencias[1];
                             } elseif (preg_match("/:\s*['\"](.*?)['\"]/i", $det_err, $coincidencias)) {
                                 $archivo_faltante = $coincidencias[1];
