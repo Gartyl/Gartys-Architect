@@ -611,6 +611,267 @@ function normalizarCargadoresClipGGUF(&$workflow) {
 }
 
 // ==============================================================================
+// --- HELPER: SUBIDA DE FONDO PERSONALIZADO PARA REMBG (IMAGEN O VÍDEO) ---
+// ==============================================================================
+function subirFondoRembgAComfy($data_url_or_b64) {
+    if (empty($data_url_or_b64) || !is_string($data_url_or_b64)) {
+        return ['filename' => '', 'is_video' => false];
+    }
+
+    $is_vid = (strpos($data_url_or_b64, 'data:video/') === 0);
+    $raw_b64 = (strpos($data_url_or_b64, 'base64,') !== false)
+        ? explode('base64,', $data_url_or_b64, 2)[1]
+        : $data_url_or_b64;
+
+    $ext  = $is_vid ? 'mp4' : 'png';
+    $mime = $is_vid ? 'video/mp4' : 'image/png';
+    $tmp  = sys_get_temp_dir() . '/rembg_bg_' . uniqid() . '.' . $ext;
+    file_put_contents($tmp, base64_decode($raw_b64));
+
+    $cfile = function_exists('curl_file_create')
+        ? curl_file_create($tmp, $mime, 'rembg_bg.' . $ext)
+        : '@' . realpath($tmp);
+
+    $ch = curl_init(COMFY_URL . '/upload/image');
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, ['image' => $cfile, 'type' => 'input', 'overwrite' => 'true']);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 60);
+    $res = json_decode(curl_exec($ch), true);
+    curl_close($ch);
+    @unlink($tmp);
+
+    return [
+        'filename' => $res['name'] ?? '',
+        'is_video' => $is_vid
+    ];
+}
+
+// ==============================================================================
+// --- HELPER UNIVERSAL: INYECTOR REMBG DUAL (WAS NODE SUITE + REMOVEBG SET) ---
+// ==============================================================================
+function inyectarNodosRembg(&$workflow, $input_img_ref, $cfg, $es_video = false, $prefix = 'rmbg_') {
+    $model          = trim((string)($cfg['model'] ?? 'isnet-general-use'));
+    $bg_mode        = in_array($cfg['bg_mode'] ?? 'transparent', ['transparent', 'color', 'image', 'mask'], true) ? $cfg['bg_mode'] : 'transparent';
+    $bg_color       = preg_match('/^#[0-9a-fA-F]{6}$/', (string)($cfg['bg_color'] ?? '')) ? $cfg['bg_color'] : '#000000';
+    $refine_edges   = !empty($cfg['refine_edges']);
+    $mask_threshold = max(0.0, min(1.0, floatval($cfg['mask_threshold'] ?? 0.0)));
+    $batch_size     = max(1, min(16, intval($cfg['batch_size'] ?? ($es_video ? 4 : 1))));
+    $bg_filename    = (string)($cfg['bg_filename'] ?? '');
+    $bg_is_video    = !empty($cfg['bg_is_video']);
+
+    // =========================================================================
+    // MOTOR A: ComfyUI-RemoveBackground_SET (BiRefNet, BEN2, InSPyReNet, etc.)
+    // =========================================================================
+    if (str_starts_with($model, 'SET::')) {
+        $partes = explode('::', $model, 3);
+        $loader_class = $partes[1] ?? '';
+        $model_name   = $partes[2] ?? '';
+
+        $loaders_permitidos = [
+            'AutoDownloadBiRefNetModel_SET',
+            'AutoDownloadBENModel_SET',
+            'AutoDownloadInSPyReNetModel_SET',
+            'AutoDownloadRMFormerModel_SET',
+            'AutoDownloadISNetModel_SET',
+            'AutoDownloadMODNetModel_SET',
+            'AutoDownloadU2NetModel_SET',
+            'AutoDownloadBASNetModel_SET',
+            'AutoDownloadFSANetModel_SET',
+            'AutoDownloadPGNetModel_SET',
+            'AutoDownloadBADISModel_SET',
+            'AutoDownloadESNetModel_SET',
+            'LoadRembgByBiRefNetModel_SET'
+        ];
+
+        if (!in_array($loader_class, $loaders_permitidos, true) || $model_name === '') {
+            $loader_class = 'AutoDownloadBiRefNetModel_SET';
+            $model_name   = 'General (424 MiB)';
+        }
+
+        $id_loader = $prefix . 'set_loader';
+        $id_proc   = $prefix . 'set_proc';
+
+        if ($loader_class === 'LoadRembgByBiRefNetModel_SET') {
+            $workflow[$id_loader] = [
+                'inputs' => [
+                    'model'  => $model_name,
+                    'device' => 'AUTO',
+                    'dtype'  => $es_video ? 'float16' : 'AUTO'
+                ],
+                'class_type' => $loader_class
+            ];
+            $w_ref = 1024;
+            $h_ref = 1024;
+        } else {
+            $workflow[$id_loader] = [
+                'inputs' => [
+                    'model_name' => $model_name,
+                    'device'     => 'AUTO',
+                    'dtype'      => $es_video ? 'float16' : 'AUTO'
+                ],
+                'class_type' => $loader_class
+            ];
+            // Puertos 1 y 2 son train_w y train_h nativos del modelo
+            $w_ref = [$id_loader, 1];
+            $h_ref = [$id_loader, 2];
+        }
+
+        $proc_inputs = [
+            'model'          => [$id_loader, 0],
+            'images'         => $input_img_ref,
+            'width'          => $w_ref,
+            'height'         => $h_ref,
+            'upscale_method' => 'bicubic',
+            'blur_size'      => $refine_edges ? 90 : 16,
+            'blur_size_two'  => $refine_edges ? 6 : 2,
+            'fill_color'     => ($bg_mode === 'color'),
+            'color'          => $bg_color,
+            'mask_threshold' => $mask_threshold,
+            'batch_size'     => $es_video ? $batch_size : 1,
+            'out_dtype'      => $es_video ? 'float16' : 'AUTO'
+        ];
+
+        if ($bg_mode === 'image' && $bg_filename !== '') {
+            $id_bg = $prefix . 'set_bg';
+            if ($bg_is_video) {
+                $workflow[$id_bg] = [
+                    'inputs' => [
+                        'video' => $bg_filename, 'force_rate' => 0, 'force_size' => 'Disabled',
+                        'custom_width' => 0, 'custom_height' => 0, 'frame_load_cap' => 0,
+                        'skip_first_frames' => 0, 'select_every_nth' => 1
+                    ],
+                    'class_type' => 'VHS_LoadVideo'
+                ];
+            } else {
+                $workflow[$id_bg] = [
+                    'inputs' => ['image' => $bg_filename, 'upload' => 'image'],
+                    'class_type' => 'LoadImage'
+                ];
+            }
+            $proc_inputs['background'] = [$id_bg, 0];
+        }
+
+        $workflow[$id_proc] = [
+            'inputs'     => $proc_inputs,
+            'class_type' => 'RembgByBiRefNetAdvanced_SET'
+        ];
+
+        if ($bg_mode === 'mask') {
+            $id_m2i = $prefix . 'set_m2i';
+            $workflow[$id_m2i] = [
+                'inputs'     => ['mask' => [$id_proc, 1]],
+                'class_type' => 'MaskToImage'
+            ];
+            return [$id_m2i, 0];
+        }
+
+        return [$id_proc, 0];
+    }
+
+    // =========================================================================
+    // MOTOR B: WAS Node Suite (Image Rembg) + Composición Nativa ComfyUI
+    // =========================================================================
+    $was_validos = ['isnet-general-use', 'isnet-anime', 'u2net_human_seg', 'u2net', 'u2netp', 'silueta'];
+    $was_model = in_array($model, $was_validos, true) ? $model : 'isnet-general-use';
+    $id_was = $prefix . 'was';
+
+    // Transparente o Solo Máscara: salida directa del nodo WAS
+    if ($bg_mode === 'transparent' || $bg_mode === 'mask') {
+        $workflow[$id_was] = [
+            'inputs' => [
+                'images'                             => $input_img_ref,
+                'transparency'                       => ($bg_mode === 'transparent'),
+                'model'                              => $was_model,
+                'post_processing'                    => $refine_edges,
+                'only_mask'                          => ($bg_mode === 'mask'),
+                'alpha_matting'                      => $refine_edges,
+                'alpha_matting_foreground_threshold' => 240,
+                'alpha_matting_background_threshold' => 10,
+                'alpha_matting_erode_size'           => 10,
+                'background_color'                   => 'none'
+            ],
+            'class_type' => 'Image Rembg (Remove Background)'
+        ];
+        return [$id_was, 0];
+    }
+
+    // Color Sólido (cualquier hex) o Sustitución por Imagen: máscara WAS + composición nativa
+    $workflow[$id_was] = [
+        'inputs' => [
+            'images'                             => $input_img_ref,
+            'transparency'                       => false,
+            'model'                              => $was_model,
+            'post_processing'                    => $refine_edges,
+            'only_mask'                          => true,
+            'alpha_matting'                      => $refine_edges,
+            'alpha_matting_foreground_threshold' => 240,
+            'alpha_matting_background_threshold' => 10,
+            'alpha_matting_erode_size'           => 10,
+            'background_color'                   => 'none'
+        ],
+        'class_type' => 'Image Rembg (Remove Background)'
+    ];
+
+    $id_i2m = $prefix . 'was_i2m';
+    $id_sz  = $prefix . 'was_sz';
+    $id_bg  = $prefix . 'was_bg';
+    $id_cmp = $prefix . 'was_comp';
+
+    $workflow[$id_i2m] = [
+        'inputs'     => ['image' => [$id_was, 0], 'channel' => 'red'],
+        'class_type' => 'ImageToMask'
+    ];
+    $workflow[$id_sz] = [
+        'inputs'     => ['image' => $input_img_ref],
+        'class_type' => 'GetImageSize'
+    ];
+
+    if ($bg_mode === 'image' && $bg_filename !== '') {
+        $id_bg_load = $prefix . 'was_bg_load';
+        $workflow[$id_bg_load] = [
+            'inputs'     => ['image' => $bg_filename, 'upload' => 'image'],
+            'class_type' => 'LoadImage'
+        ];
+        $workflow[$id_bg] = [
+            'inputs' => [
+                'upscale_method' => 'bicubic',
+                'width'          => [$id_sz, 0],
+                'height'         => [$id_sz, 1],
+                'crop'           => 'center',
+                'image'          => [$id_bg_load, 0]
+            ],
+            'class_type' => 'ImageScale'
+        ];
+    } else {
+        $color_int = hexdec(ltrim($bg_color, '#'));
+        $workflow[$id_bg] = [
+            'inputs' => [
+                'width'      => [$id_sz, 0],
+                'height'     => [$id_sz, 1],
+                'batch_size' => 1,
+                'color'      => $color_int
+            ],
+            'class_type' => 'EmptyImage'
+        ];
+    }
+
+    $workflow[$id_cmp] = [
+        'inputs' => [
+            'destination'   => [$id_bg, 0],
+            'source'        => $input_img_ref,
+            'x'             => 0,
+            'y'             => 0,
+            'resize_source' => false,
+            'mask'          => [$id_i2m, 0]
+        ],
+        'class_type' => 'ImageCompositeMasked'
+    ];
+
+    return [$id_cmp, 0];
+}
+
+// ==============================================================================
 // --- MÓDULO GPU: GENERACIÓN, EDICIÓN, VÍDEO Y ENSAMBLAJE DE WORKFLOWS ---
 // ==============================================================================
 
@@ -1278,9 +1539,37 @@ if ($action === 'generar_imagen') {
 	$seedvr2_enabled = filter_var($_POST['seedvr2_enabled'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
     $seedvr2_color   = $_POST['seedvr2_color_correction'] ?? 'lab';
 
-    $remove_background = filter_var($_POST['remove_background'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
-	$pure_rembg = filter_var($_POST['pure_rembg'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
-	$rembg_model = $_POST['rembg_model'] ?? 'bria-rmbg-2.0'; // <-- NUEVO
+    $remove_background    = filter_var($_POST['remove_background'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
+    $pure_rembg           = filter_var($_POST['pure_rembg'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
+    $rembg_model          = trim((string)($_POST['rembg_model'] ?? 'isnet-general-use'));
+    $rembg_bg_mode        = trim((string)($_POST['rembg_bg_mode'] ?? 'transparent'));
+    $rembg_bg_color       = trim((string)($_POST['rembg_bg_color'] ?? '#00b140'));
+    $rembg_refine_edges   = filter_var($_POST['rembg_refine_edges'] ?? 'true', FILTER_VALIDATE_BOOLEAN);
+    $rembg_mask_threshold = isset($_POST['rembg_mask_threshold']) ? floatval($_POST['rembg_mask_threshold']) : 0.0;
+    $rembg_batch_size     = isset($_POST['rembg_batch_size']) ? intval($_POST['rembg_batch_size']) : 4;
+    $rembg_bg_media       = $_POST['rembg_bg_media'] ?? null;
+    $rembg_bg_uploaded    = ['filename' => '', 'is_video' => false];
+
+    if ($remove_background && $rembg_bg_mode === 'image' && !empty($rembg_bg_media)) {
+        $rembg_bg_uploaded = subirFondoRembgAComfy($rembg_bg_media);
+        if (empty($rembg_bg_uploaded['filename'])) {
+            echo json_encode(['error' => __('err_rembg_bg_upload') ?? 'Error subiendo la imagen o vídeo de fondo para Rembg.']);
+            exit();
+        }
+    }
+
+    $rembg_cfg = [
+        'model'          => $rembg_model,
+        'bg_mode'        => $rembg_bg_mode,
+        'bg_color'       => $rembg_bg_color,
+        'refine_edges'   => $rembg_refine_edges,
+        'mask_threshold' => $rembg_mask_threshold,
+        'batch_size'     => $rembg_batch_size,
+        'bg_filename'    => $rembg_bg_uploaded['filename'],
+        'bg_is_video'    => $rembg_bg_uploaded['is_video']
+    ];
+    $rembg_es_set   = str_starts_with($rembg_model, 'SET::');
+    $pure_rembg_ran = false;
     
     // --- NUEVO: COLOREADO NEURAL (DDColor) ---
     $ddcolor_enabled = isset($_POST['ddcolor_enabled']) && ($_POST['ddcolor_enabled'] === '1' || $_POST['ddcolor_enabled'] === 'true' || $_POST['ddcolor_enabled'] === 'on');
@@ -1628,6 +1917,63 @@ if ($action === 'generar_imagen') {
             $current_image_node = "9";
             $meta_modo = "SeedVR2 Image ({$sv2_factor}x, {$seedvr2_color})";
         }
+        goto EJECUTAR_COMFYUI;
+    }
+	
+	// ==============================================================================
+    // --- TUBERÍA DIRECTA: MODO PURO REMBG (IMAGEN Y VÍDEO — WAS + SET) ---
+    // ==============================================================================
+    if ($remove_background && $pure_rembg && !empty($comfy_image_filename) && $comfy_image_filename !== "none") {
+        $es_vid_rembg = !empty($is_video);
+
+        if ($es_vid_rembg && !$rembg_es_set) {
+			echo json_encode(['error' => __('err_rembg_vid_needs_set') ?? 'Para eliminar o sustituir fondos en vídeos selecciona un modelo del grupo Avanzado (SET / BiRefNet).']);
+			exit();
+		}
+		if ($rembg_bg_mode === 'image' && $rembg_bg_uploaded['is_video'] && !$rembg_es_set) {
+			echo json_encode(['error' => __('err_rembg_bg_vid_needs_set') ?? 'Los fondos en vídeo requieren un modelo del grupo Avanzado (SET / BiRefNet).']);
+			exit();
+		}
+
+        $pure_rembg_ran = true;
+
+        if ($es_vid_rembg) {
+            $workflow["10"] = [
+                "inputs" => [
+                    "video" => $comfy_image_filename, "force_rate" => 0, "force_size" => "Disabled",
+                    "custom_width" => 0, "custom_height" => 0, "frame_load_cap" => 0,
+                    "skip_first_frames" => 0, "select_every_nth" => 1
+                ],
+                "class_type" => "VHS_LoadVideo"
+            ];
+            $rmbg_out = inyectarNodosRembg($workflow, ["10", 0], $rembg_cfg, true, 'rmbg_');
+            $workflow["99"] = [
+                "inputs" => [
+                    "frame_rate" => $video_fps, "loop_count" => 0, "filename_prefix" => "byGarty_RembgVid",
+                    "format" => "video/h264-mp4", "pix_fmt" => "yuv420p", "crf" => 19,
+                    "save_metadata" => true, "pingpong" => false, "save_output" => true,
+                    "images" => $rmbg_out, "audio" => ["10", 2]
+                ],
+                "class_type" => "VHS_VideoCombine"
+            ];
+            $is_video_mode = true;
+            $current_image_node = "99";
+            $meta_modo = "Rembg Video (" . ($rembg_es_set ? explode('::', $rembg_model)[2] : $rembg_model) . " | {$rembg_bg_mode})";
+        } else {
+            $workflow["11"] = [
+                "inputs" => ["image" => $comfy_image_filename, "upload" => "image"],
+                "class_type" => "LoadImage"
+            ];
+            $rmbg_out = inyectarNodosRembg($workflow, ["11", 0], $rembg_cfg, false, 'rmbg_');
+            $workflow["9"] = [
+                "inputs" => ["filename_prefix" => "byGarty_Rembg", "images" => $rmbg_out],
+                "class_type" => "SaveImage"
+            ];
+            $is_video_mode = false;
+            $current_image_node = "9";
+            $meta_modo = "Rembg Image (" . ($rembg_es_set ? explode('::', $rembg_model)[2] : $rembg_model) . " | {$rembg_bg_mode})";
+        }
+
         goto EJECUTAR_COMFYUI;
     }
 	
@@ -2985,58 +3331,6 @@ if ($action === 'generar_imagen') {
             goto EJECUTAR_COMFYUI; 
         } else {
             echo json_encode(['error' => __('err_faceswap_upload')]);
-            exit();
-        }
-    }
-    
-    // ==============================================================================
-    // --- TUBERÍA EXCLUSIVA: MODO PURO REMBG ---
-    // ==============================================================================
-    if ($remove_background && $pure_rembg && !empty($init_image_base64)) {
-        $tmp_file = sys_get_temp_dir() . '/init_' . uniqid() . '.png';
-        file_put_contents($tmp_file, base64_decode($init_image_base64));
-        $cfile = function_exists('curl_file_create') ? curl_file_create($tmp_file, 'image/png', 'init_image.png') : '@' . realpath($tmp_file);
-        
-        $ch_up = curl_init(COMFY_URL . '/upload/image');
-        curl_setopt($ch_up, CURLOPT_POST, true); 
-        curl_setopt($ch_up, CURLOPT_POSTFIELDS, ['image' => $cfile]); 
-        curl_setopt($ch_up, CURLOPT_RETURNTRANSFER, true);
-        $res_up = json_decode(curl_exec($ch_up), true); 
-        @unlink($tmp_file);
-
-        if (isset($res_up['name'])) {
-            $workflow["11"] = [
-                "inputs" => ["image" => $res_up['name'], "upload" => "image"], 
-                "class_type" => "LoadImage"
-            ];
-
-            $workflow["500"] = [
-                "inputs" => [
-                    "images" => ["11", 0],
-                    "transparency" => true,
-                    "model" => $rembg_model, 
-                    "post_processing" => false,
-                    "only_mask" => false,
-                    "alpha_matting" => false,
-                    "alpha_matting_foreground_threshold" => 240,
-                    "alpha_matting_background_threshold" => 10,
-                    "alpha_matting_erode_size" => 10,
-                    "background_color" => "none"
-                ], 
-                "class_type" => "Image Rembg (Remove Background)" 
-            ];
-
-            $workflow["9"] = [
-                "inputs" => [
-                    "filename_prefix" => "byGarty_Rembg", 
-                    "images" => ["500", 0]
-                ], 
-                "class_type" => "SaveImage"
-            ];
-            
-            goto EJECUTAR_COMFYUI; 
-        } else {
-            echo json_encode(['error' => __('err_rembg_upload')]);
             exit();
         }
     }
@@ -5336,17 +5630,10 @@ if ($action === 'generar_imagen') {
         }
 
         if ($remove_background) {
-            $workflow["500"] = [
-                "inputs" => [
-                    "images" => [$current_image_node, 0], "transparency" => true, "model" => $rembg_model,
-                    "post_processing" => false, "only_mask" => false, "alpha_matting" => false,
-                    "alpha_matting_foreground_threshold" => 240, "alpha_matting_background_threshold" => 10,
-                    "alpha_matting_erode_size" => 10, "background_color" => "none"
-                ],
-                "class_type" => "Image Rembg (Remove Background)"
-            ];
-            $current_image_node = "500";
+            $rmbg_out = inyectarNodosRembg($workflow, [$current_image_node, 0], $rembg_cfg, false, 'rmbg_');
+            $current_image_node = $rmbg_out[0];
         }
+		
         if ($ddcolor_enabled && !$pure_ddcolor) {
             $workflow["501"] = [
                 "inputs" => ["image" => [$current_image_node, 0], "model_input_size" => 512, "checkpoint" => $ddcolor_model],
@@ -5677,23 +5964,9 @@ if ($action === 'generar_imagen') {
 
     // --- FASE 7: REMBG (ELIMINACIÓN DE FONDO) ---
     if ($remove_background) {
-        $workflow["500"] = [
-            "inputs" => [
-                "images" => [$current_image_node, 0],
-                "transparency" => true,
-                "model" => $rembg_model, 
-                "post_processing" => false,
-                "only_mask" => false,
-                "alpha_matting" => false,
-                "alpha_matting_foreground_threshold" => 240,
-                "alpha_matting_background_threshold" => 10,
-                "alpha_matting_erode_size" => 10,
-                "background_color" => "none"
-            ],
-            "class_type" => "Image Rembg (Remove Background)"
-        ];
-        $current_image_node = "500";
-    }
+            $rmbg_out = inyectarNodosRembg($workflow, [$current_image_node, 0], $rembg_cfg, false, 'rmbg_');
+            $current_image_node = $rmbg_out[0];
+        }
 
     // --- FASE 8: DDCOLOR INTEGRADO (CON PROMPT) ---
     if ($ddcolor_enabled && !$pure_ddcolor) {
@@ -5925,6 +6198,26 @@ if ($action === 'generar_imagen') {
                 $workflow[$nodo_empaquetador]["inputs"]["images"] = $salida_univ_reactor;
             }
         } 
+    }
+	
+	// ==============================================================================
+    // 🌟 INYECCIÓN UNIVERSAL DE REMBG PARA VÍDEOS GENERADOS (MOTOR SET)
+    // ==============================================================================
+    if ($remove_background && $is_video_mode && empty($pure_rembg_ran)) {
+        if (!$rembg_es_set) {
+			echo json_encode(['error' => __('err_rembg_vid_needs_set') ?? 'Para eliminar o sustituir fondos en vídeos selecciona un modelo del grupo Avanzado (SET / BiRefNet).']);
+			exit();
+		}
+        foreach ($workflow as $id_nodo => $n_temp) {
+            if (isset($n_temp['class_type']) && in_array($n_temp['class_type'], ['VHS_VideoCombine', 'SaveAnimatedWEBP'], true)) {
+                if (isset($workflow[$id_nodo]['inputs']['images'])) {
+                    $orig_vid_imgs = $workflow[$id_nodo]['inputs']['images'];
+                    $rmbg_vid_out = inyectarNodosRembg($workflow, $orig_vid_imgs, $rembg_cfg, true, 'rmbg_vid_');
+                    $workflow[$id_nodo]['inputs']['images'] = $rmbg_vid_out;
+                }
+                break;
+            }
+        }
     }
 
     // ==============================================================================
@@ -6281,9 +6574,9 @@ if ($action === 'generar_imagen') {
        $url_angel = "http://" . $_SERVER['HTTP_HOST'] . $_SERVER['SCRIPT_NAME'];
        
 	   $formato_angel = $_POST['image_format'] ?? 'png';
-       if (!empty($remove_background) && $formato_angel === 'jpg') {
-           $formato_angel = 'webp';
-       }
+       if (!empty($remove_background) && $rembg_bg_mode === 'transparent' && $formato_angel === 'jpg') {
+			$formato_angel = 'webp';
+		}
 
        $post_fields = http_build_query([
            'action' => 'angel_guardia',
@@ -6412,9 +6705,9 @@ if ($action === 'generar_imagen') {
         // --- MOTOR DE CONVERSIÓN DE FORMATOS (PNG -> WEBP/JPG) ---
         $formato_salida = $_POST['image_format'] ?? 'png';
         
-        if (isset($remove_background) && $remove_background && $formato_salida === 'jpg') {
-            $formato_salida = 'webp';
-        }
+        if (isset($remove_background) && $remove_background && $rembg_bg_mode === 'transparent' && $formato_salida === 'jpg') {
+			$formato_salida = 'webp';
+		}	
 
         // No tocamos archivos .webp ni .mp4 con GD para no romper animaciones ni vídeos
         if ($formato_salida !== 'png' && strtolower($ext) !== 'webp' && in_array(strtolower($ext), ['png', 'jpg', 'jpeg']) && !empty($img_binary)) {
@@ -6598,6 +6891,84 @@ if ($action === 'liberar_vram') {
     } else {
         echo json_encode(['error' => __('err_vram_free_failed')]);
     }
+    exit();
+}
+
+// ==============================================================================
+// --- ACCIÓN: AUTODETECCIÓN DE MODELOS REMOVEBACKGROUND_SET EN COMFYUI ---
+// ==============================================================================
+if ($action === 'get_rembg_models') {
+    $nodos_consulta = [
+        'RembgByBiRefNetAdvanced_SET'   => null,
+        'AutoDownloadBiRefNetModel_SET' => 'BiRefNet / BRIA 2.0 (SET)',
+        'AutoDownloadBENModel_SET'      => 'BEN2 / MVANet (SET)',
+        'AutoDownloadInSPyReNetModel_SET' => 'InSPyReNet (SET)',
+        'AutoDownloadRMFormerModel_SET' => 'RMFormer (SET)',
+        'AutoDownloadISNetModel_SET'    => 'ISNet / BRIA 1.4 (SET)',
+        'AutoDownloadMODNetModel_SET'  => __('rembg_grp_modnet') ?? 'MODNet Retrato (SET)',
+		'LoadRembgByBiRefNetModel_SET' => __('rembg_grp_local') ?? 'Modelos Locales /models/rembg (SET)'
+    ];
+
+    $mh = curl_multi_init();
+    $handles = [];
+    foreach (array_keys($nodos_consulta) as $cls) {
+        $ch = curl_init(rtrim(COMFY_URL, '/') . '/object_info/' . rawurlencode($cls));
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+        curl_multi_add_handle($mh, $ch);
+        $handles[$cls] = $ch;
+    }
+
+    $running = null;
+    do {
+        curl_multi_exec($mh, $running);
+        curl_multi_select($mh, 0.2);
+    } while ($running > 0);
+
+    $info = [];
+    foreach ($handles as $cls => $ch) {
+        $raw = curl_multi_getcontent($ch);
+        $dec = $raw ? json_decode($raw, true) : null;
+        if (is_array($dec) && isset($dec[$cls])) {
+            $info[$cls] = $dec[$cls];
+        }
+        curl_multi_remove_handle($mh, $ch);
+        curl_close($ch);
+    }
+    curl_multi_close($mh);
+
+    if (!isset($info['RembgByBiRefNetAdvanced_SET'])) {
+        echo json_encode(['installed' => false, 'groups' => []]);
+        exit();
+    }
+
+    $groups = [];
+    foreach ($nodos_consulta as $cls => $label) {
+        if ($label === null || !isset($info[$cls])) continue;
+        $req = $info[$cls]['input']['required'] ?? [];
+        $campo = ($cls === 'LoadRembgByBiRefNetModel_SET') ? 'model' : 'model_name';
+        if (!isset($req[$campo])) continue;
+
+        $opts = [];
+        if (isset($req[$campo][1]['options']) && is_array($req[$campo][1]['options'])) {
+            $opts = $req[$campo][1]['options'];
+        } elseif (is_array($req[$campo][0])) {
+            $opts = $req[$campo][0];
+        }
+
+        if (!empty($opts)) {
+            $items = [];
+            foreach ($opts as $opt_name) {
+                $items[] = [
+                    'value' => "SET::{$cls}::{$opt_name}",
+                    'label' => $opt_name
+                ];
+            }
+            $groups[] = ['label' => $label, 'items' => $items];
+        }
+    }
+
+    echo json_encode(['installed' => true, 'groups' => $groups]);
     exit();
 }
 ?>

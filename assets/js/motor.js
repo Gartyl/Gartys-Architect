@@ -1188,7 +1188,7 @@ function toggleRembgPuro(activo) {
             if (btnDirecto) {
                 btnDirecto.classList.remove('d-none'); btnDirecto.style.setProperty('display', 'inline-block', 'important');
                 btnDirecto.dataset.oldText = btnDirecto.innerHTML;
-                btnDirecto.innerHTML = '<i class="bi bi-scissors"></i> Recortar Fondo Directo';
+                btnDirecto.innerHTML = '<i class="bi bi-scissors"></i> ' + ((typeof GartyLang !== 'undefined' && GartyLang.btn_apply_rembg) ? GartyLang.btn_apply_rembg : 'Recortar Fondo Directo');
                 btnDirecto.className = 'btn flex-grow-1 text-light fw-bold shadow btn-success';
             }
         } else {
@@ -1646,7 +1646,7 @@ const UI_CONFIG = {
         preset: true, proTools: true, chat: false, surpriseAmp: true, autoArch: false,
         lora: true, cnAdetailer: true, reactor: true, ipa: true, ipaType: 'normal',
         denoiseBatch: true, batch: true, advBlock: true, videoSpecific: false, staticGraphic: true,
-        hiresRembgDdcolor: true, icLight: true, showNegativePrompt: true
+        hiresRembgDdcolor: true, rembg: true, icLight: true, showNegativePrompt: true
     },
     '[SDXL]': {
         modoDirecto: true, formato: true, separador: true, wildcards: true, embeddings: true,
@@ -1656,7 +1656,7 @@ const UI_CONFIG = {
         preset: true, proTools: true, chat: false, surpriseAmp: true, autoArch: false,
         lora: true, cnAdetailer: true, reactor: true, ipa: true, ipaType: 'normal',
         denoiseBatch: true, batch: true, advBlock: true, videoSpecific: false, staticGraphic: true,
-        hiresRembgDdcolor: true, icLight: false, showNegativePrompt: true
+        hiresRembgDdcolor: true, rembg: true, icLight: false, showNegativePrompt: true
     },
     '[NATURAL_IMAGE]': {
         modoDirecto: true, formato: true, separador: true, wildcards: true, embeddings: true,
@@ -1666,7 +1666,7 @@ const UI_CONFIG = {
         preset: true, proTools: true, chat: false, surpriseAmp: true, autoArch: false,
         lora: true, cnAdetailer: true, reactor: true, ipa: true, ipaType: 'redux',
         denoiseBatch: true, batch: true, advBlock: true, videoSpecific: false, staticGraphic: true,
-        hiresRembgDdcolor: true, icLight: false, showNegativePrompt: true
+        hiresRembgDdcolor: true, rembg: true, icLight: false, showNegativePrompt: true
     },
     '[VIDEO]': {
         modoDirecto: true, formato: false, separador: true, wildcards: true, embeddings: true,
@@ -1676,7 +1676,7 @@ const UI_CONFIG = {
         preset: true, proTools: true, chat: false, surpriseAmp: true, autoArch: false,
         lora: true, cnAdetailer: false, reactor: true, ipa: false, ipaType: 'normal',
         denoiseBatch: false, batch: true, advBlock: true, videoSpecific: true, staticGraphic: true,
-        hiresRembgDdcolor: false, icLight: false, showNegativePrompt: true
+        hiresRembgDdcolor: false, rembg: true, icLight: false, showNegativePrompt: true
     },
     '[CHAT]': {
         modoDirecto: false, formato: false, separador: false, wildcards: false, embeddings: false,
@@ -1686,7 +1686,7 @@ const UI_CONFIG = {
         preset: 'avanzado_only', proTools: false, chat: true, surpriseAmp: false, autoArch: true,
         lora: true, cnAdetailer: false, reactor: false, ipa: false, ipaType: 'normal',
         denoiseBatch: false, batch: false, advBlock: false, videoSpecific: false, staticGraphic: false,
-        hiresRembgDdcolor: false, icLight: false, showNegativePrompt: false
+        hiresRembgDdcolor: false, rembg: false, icLight: false, showNegativePrompt: false
     }
 };
 
@@ -1958,8 +1958,14 @@ function updateUIForSelector(sel) {
     
     const rembgBlock = document.getElementById('rembgBlock');
     if (rembgBlock) {
-        if (cfg.hiresRembgDdcolor && isAvanzado) rembgBlock.style.display = 'block';
-        else { rembgBlock.style.display = 'none'; const rembgToggle = document.getElementById('rembgToggle'); if (rembgToggle) rembgToggle.checked = false; }
+        if (cfg.rembg && isAvanzado) {
+            rembgBlock.style.display = 'block';
+            if (typeof window.actualizarUxRembg === 'function') window.actualizarUxRembg();
+        } else {
+            rembgBlock.style.display = 'none';
+            const rembgToggle = document.getElementById('rembgToggle');
+            if (rembgToggle) rembgToggle.checked = false;
+        }
     }
     
     const ddcolorBlock = document.getElementById('ddcolorBlock');
@@ -2339,16 +2345,36 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
         if (sv2ColorEl && !fd.has('seedvr2_color_correction')) fd.append('seedvr2_color_correction', sv2ColorEl.value);
     }
 
-    // Remove Background
+    // Remove Background (WAS + SET)
     const rembgToggle = document.getElementById('rembgToggle');
     if (rembgToggle && document.getElementById('rembgBlock').style.display !== 'none') {
         fd.append('remove_background', rembgToggle.checked);
-        const pureRembgToggle = document.getElementById('pureRembgToggle'); 
-        if (pureRembgToggle && pureRembgToggle.checked) fd.append('pure_rembg', 'true');
-        
-        // 👇 NUEVAS LÍNEAS PARA EL MODELO 👇
-        const rModel = document.getElementById('rembg_model');
-        if (rModel) fd.append('rembg_model', rModel.value);
+        if (rembgToggle.checked) {
+            const pureRembgToggle = document.getElementById('pureRembgToggle');
+            if (pureRembgToggle && pureRembgToggle.checked) fd.append('pure_rembg', 'true');
+
+            const rModel = document.getElementById('rembg_model');
+            if (rModel) fd.append('rembg_model', rModel.value);
+
+            const rMode = document.getElementById('rembg_bg_mode');
+            if (rMode) fd.append('rembg_bg_mode', rMode.value);
+
+            const rColor = document.getElementById('rembg_bg_color');
+            if (rColor) fd.append('rembg_bg_color', rColor.value);
+
+            const rRefine = document.getElementById('rembg_refine_edges');
+            if (rRefine) fd.append('rembg_refine_edges', rRefine.checked ? 'true' : 'false');
+
+            const rThresh = document.getElementById('rembg_mask_threshold');
+            if (rThresh) fd.append('rembg_mask_threshold', rThresh.value);
+
+            const rBatch = document.getElementById('rembg_batch_size');
+            if (rBatch) fd.append('rembg_batch_size', rBatch.value);
+
+            if (rMode && rMode.value === 'image' && window.currentRembgBgBase64) {
+                fd.append('rembg_bg_media', window.currentRembgBgBase64);
+            }
+        }
     }
     
     // DDColor (Coloreado Neural)
@@ -2479,7 +2505,8 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
     
     // 🛑 ESCUDO FRONTEND: Si estamos en Visión o Chat, ignoramos la imagen residual para forzar Text-To-Image
     if (activeSelector !== '[CHAT]' && document.getElementById('imgPreviewContainer') && document.getElementById('imgPreviewContainer').style.display !== 'none' && typeof currentImageBase64 !== 'undefined' && currentImageBase64) {
-        if (esModeloSeedVR2Activo() && typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/')) {
+        const esPureRembgActivo = Boolean(document.getElementById('rembgToggle')?.checked && document.getElementById('pureRembgToggle')?.checked);
+        if ((esModeloSeedVR2Activo() || esPureRembgActivo) && typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/')) {
             fd.append('init_image', window.currentVideoBase64);
         } else {
             fd.append('init_image', currentImageBase64.split(',')[1]);
@@ -3429,11 +3456,22 @@ async function _construirPayloadGpu(mode, ideaInicial, isModoDirecto, isPureMode
     if (isControlNetOn && (!currentCnBase64 || currentCnBase64.indexOf(',') === -1)) { 
         throw new Error('STOP_LOUD_MSG:' + JSON.stringify({title: GartyLang.swal_cn_title, text: GartyLang.swal_cn_text}));
     }
-    
-    if (isPureMode && !currentImageBase64 && !window.loteBatchActivo) { 
-        throw new Error('STOP_LOUD_MSG:' + JSON.stringify({title: GartyLang.swal_pure_title, text: GartyLang.swal_pure_text}));
+	
+	const isRembgOn = document.getElementById('rembgToggle')?.checked && document.getElementById('rembgBlock')?.style.display !== 'none';
+    const rembgModeVal = document.getElementById('rembg_bg_mode')?.value || 'transparent';
+    if (isRembgOn && rembgModeVal === 'image' && !window.currentRembgBgBase64) {
+        throw new Error('STOP_LOUD_MSG:' + JSON.stringify({
+            title: GartyLang.tit_rembg || 'Eliminar Fondo',
+            text: (typeof GartyLang !== 'undefined' && GartyLang.err_rembg_no_bg_file)
+                ? GartyLang.err_rembg_no_bg_file
+                : 'Has seleccionado "Sustituir por Imagen o Vídeo", pero no has subido ningún archivo de fondo.'
+        }));
     }
 
+    if (isPureMode && !currentImageBase64 && !window.currentVideoBase64 && !window.loteBatchActivo) { 
+        throw new Error('STOP_LOUD_MSG:' + JSON.stringify({title: GartyLang.swal_pure_title, text: GartyLang.swal_pure_text}));
+    }
+    
     return { finalPrompt, finalNegPrompt };
 }
 
@@ -3534,7 +3572,8 @@ async function runGpu(mode = 'directo') {
     let pContainer = document.getElementById('livePreviewContainer');
     
     const modLower = currentModelCheck.toLowerCase();
-    window.isCurrentTaskVideo = (originalCategory === '[VIDEO]' || modLower.includes('ltx') || modLower.includes('wan') || modLower.includes('cogvideo'));
+    const isPureRembgVid = Boolean(document.getElementById('rembgToggle')?.checked && document.getElementById('pureRembgToggle')?.checked && typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/'));
+    window.isCurrentTaskVideo = (originalCategory === '[VIDEO]' || isPureRembgVid || modLower.includes('ltx') || modLower.includes('wan') || modLower.includes('cogvideo'));
 
     const txtBadge = window.isCurrentTaskVideo 
         ? ((typeof GartyLang !== 'undefined' && GartyLang.gpu_animating_video) ? GartyLang.gpu_animating_video : 'Generando vídeo...')
@@ -3638,7 +3677,8 @@ async function runGpu(mode = 'directo') {
         ? window.obtenerLimiteFramesVideo()
         : 121;
 
-    if (originalCategory === '[VIDEO]' && !esModeloSeedVR2Activo() && numFrames > maxFramesPermitidos) {	
+	const esPureRembg = Boolean(document.getElementById('rembgToggle')?.checked && document.getElementById('pureRembgToggle')?.checked);
+    if (originalCategory === '[VIDEO]' && !esModeloSeedVR2Activo() && !esPureRembg && numFrames > maxFramesPermitidos) {
         if (typeof lanzarVideoEncadenado === 'function') {
             lanzarVideoEncadenado(fd, numFrames, maxFramesPermitidos).finally(() => _actualizarBotonRender(buttonUsed, 'restaurar', originalBtnText));
         }
@@ -5388,4 +5428,150 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Un pequeño retardo inicial para asegurar que la UI original ya se pintó
     setTimeout(window.actualizarUxAudio, 500);
+});
+
+// ==============================================================================
+// --- LÓGICA DUAL REMBG (WAS + REMOVEBACKGROUND_SET) ---
+// ==============================================================================
+window.currentRembgBgBase64 = null;
+window.rembgSetInstalled = false;
+
+window.clearRembgBg = function() {
+    window.currentRembgBgBase64 = null;
+    const inp = document.getElementById('rembg_bg_input');
+    if (inp) inp.value = '';
+    const box = document.getElementById('rembg_bg_preview_box');
+    const img = document.getElementById('rembg_bg_preview_img');
+    const vid = document.getElementById('rembg_bg_preview_vid');
+    if (box) box.classList.add('d-none');
+    if (img) { img.src = ''; img.classList.add('d-none'); }
+    if (vid) vid.classList.add('d-none');
+};
+
+window.actualizarUxRembg = function() {
+    const selModel = document.getElementById('rembg_model');
+    const selMode  = document.getElementById('rembg_bg_mode');
+    const colorBox = document.getElementById('rembgColorBox');
+    const fileBox  = document.getElementById('rembgBgFileBox');
+    const setBox   = document.getElementById('rembgSetAdvancedBox');
+    const batchRow = document.getElementById('rembgVideoBatchRow');
+    const vidHint  = document.getElementById('rembgVideoHint');
+    if (!selModel || !selMode) return;
+
+    const esSet   = selModel.value.startsWith('SET::');
+    const modo    = selMode.value;
+    const esModoVideo = (document.getElementById('selector')?.value === '[VIDEO]')
+        || (typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/'));
+
+    if (colorBox) colorBox.classList.toggle('d-none', modo !== 'color');
+    if (fileBox)  fileBox.classList.toggle('d-none', modo !== 'image');
+    if (setBox)   setBox.classList.toggle('d-none', !esSet);
+    if (batchRow) batchRow.classList.toggle('d-none', !(esSet && esModoVideo));
+
+    if (vidHint) {
+        if (esModoVideo && !esSet) {
+            const txtNeedSet = (typeof GartyLang !== 'undefined' && GartyLang.rembg_hint_vid_set)
+                ? GartyLang.rembg_hint_vid_set
+                : 'Para recortar o sustituir fondos en <b>vídeo</b>, elige un modelo del grupo <b>(SET)</b>.';
+            vidHint.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i> ${txtNeedSet}`;
+            vidHint.classList.remove('d-none');
+        } else if (esModoVideo && modo === 'transparent') {
+            const txtNoAlpha = (typeof GartyLang !== 'undefined' && GartyLang.rembg_hint_vid_alpha)
+                ? GartyLang.rembg_hint_vid_alpha
+                : 'El formato MP4 no guarda transparencia (saldrá fondo negro). Para vídeo usa <b>Color Sólido (Croma)</b> o <b>Sustituir Fondo</b>.';
+            vidHint.innerHTML = `<i class="bi bi-info-circle me-1"></i> ${txtNoAlpha}`;
+            vidHint.classList.remove('d-none');
+        } else {
+            vidHint.classList.add('d-none');
+        }
+    }
+};
+
+window.cargarModelosRembgSET = async function() {
+    if (!isPro) return;
+    const sel = document.getElementById('rembg_model');
+    if (!sel || sel.dataset.setLoaded === '1') return;
+
+    try {
+        const fd = new FormData();
+        fd.append('action', 'get_rembg_models');
+        const res = await fetch('procesar.php', { method: 'POST', body: fd });
+        const data = await res.json();
+
+        if (data && data.installed && Array.isArray(data.groups) && data.groups.length > 0) {
+            window.rembgSetInstalled = true;
+            sel.dataset.setLoaded = '1';
+            const valorPrevio = sel.value;
+
+            data.groups.forEach(grp => {
+                const og = document.createElement('optgroup');
+                og.label = grp.label;
+                grp.items.forEach(item => {
+                    og.appendChild(new Option(item.label, item.value));
+                });
+                sel.appendChild(og);
+            });
+
+            // Si el usuario tenía guardado un modelo SET en preferencias, lo restauramos
+            const savedPref = localStorage.getItem('pref_rembg_model') || valorPrevio;
+            if (savedPref && Array.from(sel.options).some(o => o.value === savedPref)) {
+                sel.value = savedPref;
+            }
+
+            const badge = document.getElementById('rembgSetBadge');
+            if (badge) badge.classList.remove('d-none');
+            window.actualizarUxRembg();
+        }
+    } catch (e) {
+        console.warn('No se pudieron consultar los modelos Rembg SET:', e);
+    }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+    window.cargarModelosRembgSET();
+
+    const rembgBgInput = document.getElementById('rembg_bg_input');
+    if (rembgBgInput) {
+        rembgBgInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const box = document.getElementById('rembg_bg_preview_box');
+            const imgEl = document.getElementById('rembg_bg_preview_img');
+            const vidEl = document.getElementById('rembg_bg_preview_vid');
+            const vidName = document.getElementById('rembg_bg_vid_name');
+
+            if (file.type.startsWith('video/')) {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    window.currentRembgBgBase64 = ev.target.result;
+                    if (imgEl) imgEl.classList.add('d-none');
+                    if (vidName) vidName.innerText = file.name;
+                    if (vidEl) vidEl.classList.remove('d-none');
+                    if (box) box.classList.remove('d-none');
+                };
+                reader.readAsDataURL(file);
+            } else if (file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let w = img.width, h = img.height;
+                        const MAX = 1920;
+                        if (w > h && w > MAX) { h = Math.round(h * (MAX / w)); w = MAX; }
+                        else if (h >= w && h > MAX) { w = Math.round(w * (MAX / h)); h = MAX; }
+                        const c = document.createElement('canvas');
+                        c.width = w; c.height = h;
+                        c.getContext('2d').drawImage(img, 0, 0, w, h);
+                        window.currentRembgBgBase64 = c.toDataURL('image/jpeg', 0.90);
+                        if (vidEl) vidEl.classList.add('d-none');
+                        if (imgEl) { imgEl.src = window.currentRembgBgBase64; imgEl.classList.remove('d-none'); }
+                        if (box) box.classList.remove('d-none');
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+    }
 });
