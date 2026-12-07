@@ -45,6 +45,30 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 
+// --- SERVIR MINIATURAS DE WILDCARDS DESDE COMFYUI (GET) ---
+if (($_GET['action'] ?? '') === 'get_wildcard_thumb') {
+    session_write_close();
+    $rel = ltrim(str_replace('\\', '/', (string)($_GET['f'] ?? '')), '/');
+    if ($rel === '' || strpos($rel, '..') !== false) { http_response_code(400); exit(); }
+
+    $comfy_base = defined('COMFY_MODELS_DIR') ? dirname(rtrim(COMFY_MODELS_DIR, '/\\')) : 'C:/ComfyUI';
+    $base_dir = realpath($comfy_base . '/custom_nodes/comfyui-dynamicprompts/wildcards');
+    $full = $base_dir ? realpath($base_dir . DIRECTORY_SEPARATOR . $rel) : false;
+
+    if (!$full || !$base_dir || strpos($full, $base_dir) !== 0 || !is_file($full)) {
+        http_response_code(404); exit();
+    }
+    $ext = strtolower(pathinfo($full, PATHINFO_EXTENSION));
+    $mimes = ['webp' => 'image/webp', 'png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg'];
+    if (!isset($mimes[$ext])) { http_response_code(403); exit(); }
+
+    if (ob_get_length()) ob_end_clean();
+    header('Content-Type: ' . $mimes[$ext]);
+    header('Cache-Control: public, max-age=86400');
+    readfile($full);
+    exit();
+}
+
 try {
     // ¡LA VACUNA CONTRA EL ERROR 502!
     session_write_close(); 
@@ -114,7 +138,8 @@ try {
         case 'traducir_rapido':
         case 'generar_prompt_sorpresa':
         case 'get_wildcards':
-		case 'get_embeddings':
+        case 'generar_thumb_wildcard':
+        case 'get_embeddings':
 		case 'liberar_modelo_ollama':
         case 'get_ollama_models':
 		case 'get_system_stats':

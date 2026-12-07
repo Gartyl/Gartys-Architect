@@ -2,20 +2,32 @@
 // --- PROMPTS.JS: GESTOR DE BBDD DE PROMPTS Y WILDCARDS ---
 // ==============================================================================
 
-// --- MÓDULO: WILDCARDS (COMODINES) ---
-let todosLosWildcards = [];
+// --- MÓDULO: WILDCARDS (COMODINES + GALERÍA VISUAL + AUTO-MINIATURAS) ---
+let todosLosWildcards = []; // [{ name, group, thumb, sample, source }]
+let wildcardsVisiblesActuales = [];
+let wcThumbsModelos = [];
+let wcGenActivo = false;
+let wcRenderLimit = 120;
 
-async function abrirModalWildcards() {
-    const modal = new bootstrap.Modal(document.getElementById('modalWildcards'));
+function _escAttrWc(str) {
+    return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+async function abrirModalWildcards(forceReload = false) {
+    const modalEl = document.getElementById('modalWildcards');
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     modal.show();
-    
-    if (todosLosWildcards.length === 0) {
+
+    if (todosLosWildcards.length === 0 || forceReload) {
+        const cont = document.getElementById('listaWildcards');
+        if (cont) cont.innerHTML = `<div class="text-center w-100 text-warning"><span class="spinner-border spinner-border-sm"></span> ${GartyLang.wild_loading || 'Cargando...'}</div>`;
+
         const fd = new FormData();
         fd.append('action', 'get_wildcards');
         try {
             const res = await fetch('procesar.php', { method: 'POST', body: fd });
             const data = await res.json();
-            
+
             if (data.error) {
                 SwalDark.fire({
                     icon: 'error',
@@ -23,15 +35,40 @@ async function abrirModalWildcards() {
                     text: data.error,
                     confirmButtonText: `<i class="bi bi-check2-circle"></i> ${GartyLang.btn_entendido}`
                 });
-                document.getElementById('listaWildcards').innerHTML = `<span class="text-muted"><i class="bi bi-x-circle"></i> ${GartyLang.err_load_wildcards}</span>`;
+                cont.innerHTML = `<span class="text-muted"><i class="bi bi-x-circle"></i> ${GartyLang.err_load_wildcards}</span>`;
                 return;
             }
 
-            if (data.wildcards) {
-                todosLosWildcards = data.wildcards;
-                renderizarWildcards(todosLosWildcards);
+            if (Array.isArray(data.items)) {
+                todosLosWildcards = data.items;
+            } else if (Array.isArray(data.wildcards)) {
+                todosLosWildcards = data.wildcards.map(w => ({ name: w, group: 'General', thumb: '', sample: '', source: 'local' }));
             }
-        } catch(e) {
+
+            // Rellenar selector de grupos/packs
+            const selGrupo = document.getElementById('filtroGrupoWildcards');
+            if (selGrupo) {
+                const prev = selGrupo.value;
+                const grupos = [...new Set(todosLosWildcards.map(i => i.group))].sort((a, b) => a.localeCompare(b));
+                selGrupo.innerHTML = `<option value="">${GartyLang.wild_all_groups || 'Todas las carpetas / packs'}</option>` +
+                    grupos.map(g => `<option value="${_escAttrWc(g)}">${g}</option>`).join('');
+                if (prev && grupos.includes(prev)) selGrupo.value = prev;
+            }
+
+            // Rellenar modelos rápidos del generador de miniaturas (SYS_REFINER primero)
+            wcThumbsModelos = Array.isArray(data.thumb_models) ? data.thumb_models : [];
+            const selMod = document.getElementById('wcThumbModelSel');
+            if (selMod) {
+                if (wcThumbsModelos.length > 0) {
+                    selMod.innerHTML = wcThumbsModelos.map(m => `<option value="${_escAttrWc(m.file)}">${m.label}</option>`).join('');
+                } else {
+                    const txtNoCkpt = (typeof GartyLang !== 'undefined' && GartyLang.wild_gen_no_ckpt) ? GartyLang.wild_gen_no_ckpt : '(Sin checkpoint SD15/SDXL activo)';
+					selMod.innerHTML = `<option value="">${txtNoCkpt}</option>`;
+                }
+            }
+
+            filtrarWildcards();
+        } catch (e) {
             SwalDark.fire({
                 icon: 'error',
                 title: GartyLang.swal_net_err_title,
@@ -41,34 +78,226 @@ async function abrirModalWildcards() {
             document.getElementById('listaWildcards').innerHTML = `<span class="text-muted"><i class="bi bi-wifi-off"></i> ${GartyLang.err_conn_wildcards}</span>`;
         }
     } else {
-        document.getElementById('buscadorWildcards').value = "";
-        renderizarWildcards(todosLosWildcards);
+        filtrarWildcards();
     }
-    
-    setTimeout(() => document.getElementById('buscadorWildcards').focus(), 500);
+
+    setTimeout(() => document.getElementById('buscadorWildcards')?.focus(), 400);
+}
+
+function recargarWildcards() {
+    abrirModalWildcards(true);
+}
+
+function togglePanelGeneradorThumbs() {
+    const panel = document.getElementById('wcThumbGenPanel');
+    if (panel) panel.classList.toggle('d-none');
+}
+
+function filtrarWildcards(resetLimit = true) {
+    if (resetLimit) wcRenderLimit = 120;
+    const texto = (document.getElementById('buscadorWildcards')?.value || '').toLowerCase().trim();
+    const grupo = document.getElementById('filtroGrupoWildcards')?.value || '';
+    const soloThumbs = Boolean(document.getElementById('soloThumbsWildcards')?.checked);
+
+    wildcardsVisiblesActuales = todosLosWildcards.filter(item => {
+        if (grupo && item.group !== grupo) return false;
+        if (soloThumbs && !item.thumb) return false;
+        if (texto && !item.name.toLowerCase().includes(texto) && !(item.sample || '').toLowerCase().includes(texto)) return false;
+        return true;
+    });
+
+    const badge = document.getElementById('wildcardsCountBadge');
+    if (badge) badge.innerText = `${wildcardsVisiblesActuales.length} / ${todosLosWildcards.length}`;
+
+    renderizarWildcards(wildcardsVisiblesActuales);
 }
 
 function renderizarWildcards(lista) {
     const contenedor = document.getElementById('listaWildcards');
+    if (!contenedor) return;
+
     if (lista.length === 0) {
-        contenedor.innerHTML = `<span class="text-muted w-100 text-center mt-3"><i class="bi bi-search"></i> ${GartyLang.msg_no_wildcards}</span>`;
+        contenedor.innerHTML = `<span class="text-muted w-100 text-center mt-3"><i class="bi bi-search"></i> ${GartyLang.msg_no_wildcards || 'Sin resultados'}</span>`;
         return;
     }
-    contenedor.innerHTML = lista.map(w => 
-        `<button class="btn btn-sm btn-outline-warning rounded-pill shadow-sm" onclick="insertarWildcard('${w}')"><i class="bi bi-file-text"></i> ${w}</button>`
-    ).join('');
-}
 
-function filtrarWildcards() {
-    const texto = document.getElementById('buscadorWildcards').value.toLowerCase();
-    const filtrados = todosLosWildcards.filter(w => w.toLowerCase().includes(texto));
-    renderizarWildcards(filtrados);
+    const slice = lista.slice(0, wcRenderLimit);
+    const conImg = slice.filter(i => i.thumb);
+    const sinImg = slice.filter(i => !i.thumb);
+    let html = '';
+
+    const txtRegen = (typeof GartyLang !== 'undefined' && GartyLang.wild_regen_thumb_title) ? GartyLang.wild_regen_thumb_title : 'Regenerar miniatura';
+    const txtGenIa = (typeof GartyLang !== 'undefined' && GartyLang.wild_gen_thumb_ia_title) ? GartyLang.wild_gen_thumb_ia_title : 'Generar miniatura con IA';
+
+    // 1. BLOQUE VISUAL (Tarjetas con miniatura)
+    if (conImg.length > 0) {
+        html += `<div class="w-100 d-grid gap-2 mb-2" style="grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));">`;
+        html += conImg.map(item => {
+            const safeName = _escAttrWc(item.name);
+            const tituloCorto = item.name.split('/').pop();
+            const subRuta = item.name.includes('/') ? item.name.slice(0, item.name.lastIndexOf('/')) : item.group;
+            return `
+            <div class="card bg-dark border-warning border-opacity-50 shadow-sm position-relative overflow-hidden"
+                 style="cursor: pointer; transition: transform .12s ease;"
+                 onmouseover="this.style.transform='scale(1.03)'" onmouseout="this.style.transform='scale(1)'"
+                 onclick="insertarWildcard('${safeName}')" title="${safeName}\n${_escAttrWc(item.sample)}">
+                <img src="${item.thumb}" loading="lazy" class="w-100" style="height: 118px; object-fit: cover; background: #0d1117;">
+                <button type="button" class="btn btn-dark btn-sm position-absolute top-0 end-0 m-1 p-0 d-flex align-items-center justify-content-center border border-info opacity-75"
+                        style="width: 22px; height: 22px; font-size: 11px;"
+                        onclick="event.stopPropagation(); generarThumbIndividual('${safeName}', this)"
+                        title="${txtRegen}">
+                    <i class="bi bi-camera-fill text-info"></i>
+                </button>
+                <div class="p-1 text-center">
+                    <div class="small fw-bold text-warning text-truncate" style="font-size: 0.75rem;">${tituloCorto}</div>
+                    <div class="text-secondary text-truncate" style="font-size: 0.64rem;">${subRuta}</div>
+                </div>
+            </div>`;
+        }).join('');
+        html += `</div>`;
+    }
+
+    // 2. BLOQUE CLÁSICO (Píldoras de texto + botón rápido para crear su miniatura)
+    if (sinImg.length > 0) {
+        html += `<div class="w-100 d-flex flex-wrap gap-2">`;
+        html += sinImg.map(item => {
+            const safeName = _escAttrWc(item.name);
+            return `
+            <div class="btn-group btn-group-sm shadow-sm">
+                <button type="button" class="btn btn-outline-warning" onclick="insertarWildcard('${safeName}')" title="${_escAttrWc(item.sample)}">
+                    <i class="bi bi-file-text"></i> ${item.name}
+                </button>
+                <button type="button" class="btn btn-outline-secondary px-2" onclick="generarThumbIndividual('${safeName}', this)" title="${txtGenIa}">
+                    <i class="bi bi-image text-info"></i>
+                </button>
+            </div>`;
+        }).join('');
+        html += `</div>`;
+    }
+
+    // 3. PAGINACIÓN LIGERA SI HAY MUCHOS ELEMENTOS
+    if (lista.length > wcRenderLimit) {
+        const restantes = lista.length - wcRenderLimit;
+        const txtMore = ((typeof GartyLang !== 'undefined' && GartyLang.wild_show_more) ? GartyLang.wild_show_more : 'Mostrar más (REPLACE_N restantes)').replace('REPLACE_N', restantes);
+        html += `
+        <div class="w-100 text-center mt-2">
+            <button type="button" class="btn btn-sm btn-outline-warning" onclick="wcRenderLimit += 120; renderizarWildcards(wildcardsVisiblesActuales);">
+                <i class="bi bi-plus-circle me-1"></i> ${txtMore}
+            </button>
+        </div>`;
+    }
+
+    contenedor.innerHTML = html;
 }
 
 function insertarWildcard(nombre) {
     if (typeof window.insertarTagEnPrompt === 'function') {
         window.insertarTagEnPrompt(`__${nombre}__`);
     }
+}
+
+async function _pedirThumbWildcard(item) {
+    const fd = new FormData();
+    fd.append('action', 'generar_thumb_wildcard');
+    fd.append('wildcard', item.name);
+    fd.append('sample', item.sample || '');
+    fd.append('template', document.getElementById('wcThumbTemplate')?.value || '{item}');
+    fd.append('model_file', document.getElementById('wcThumbModelSel')?.value || '');
+
+    const res = await fetch('procesar.php', { method: 'POST', body: fd });
+    return await res.json();
+}
+
+async function generarThumbIndividual(nombre, btnEl) {
+    const item = todosLosWildcards.find(w => w.name === nombre);
+    if (!item) return;
+
+    const oldHtml = btnEl ? btnEl.innerHTML : '';
+    if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<span class="spinner-border spinner-border-sm"></span>'; }
+
+    try {
+        const data = await _pedirThumbWildcard(item);
+        if (data.error) throw new Error(data.error);
+        if (data.success && data.thumb) {
+            item.thumb = data.thumb;
+            filtrarWildcards(false);
+        }
+    } catch (e) {
+        SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title || 'Error', text: e.message });
+        if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = oldHtml; }
+    }
+}
+
+function detenerLoteThumbsWildcards() {
+    wcGenActivo = false;
+}
+
+async function iniciarLoteThumbsWildcards() {
+    if (wcGenActivo) return;
+    const overwrite = Boolean(document.getElementById('wcThumbOverwrite')?.checked);
+    const cola = wildcardsVisiblesActuales.filter(item => overwrite || !item.thumb);
+
+    if (cola.length === 0) {
+        SwalDark.fire({
+            icon: 'info',
+            title: GartyLang.wild_gen_all_done_title || 'Todo listo',
+            text: GartyLang.wild_gen_all_done_text || 'Todos los wildcards de este filtro ya tienen miniatura.'
+        });
+        return;
+    }
+
+    const htmlConfirm = (GartyLang.wild_gen_confirm_html || 'Se van a generar <b>REPLACE_N</b> miniaturas en <code>wildcards_thumbs/</code>.<br><small class="text-secondary">Puedes detener el proceso en cualquier momento y retomarlo después.</small>').replace('REPLACE_N', cola.length);
+
+    const confirm = await SwalDark.fire({
+        title: GartyLang.wild_gen_confirm_title || 'Generar miniaturas',
+        html: htmlConfirm,
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: GartyLang.wild_gen_btn_start || 'Iniciar',
+        cancelButtonText: GartyLang.btn_cancelar || 'Cancelar'
+    });
+    if (!confirm.isConfirmed) return;
+
+    wcGenActivo = true;
+    const btnStart = document.getElementById('btnStartWcThumbs');
+    const btnStop  = document.getElementById('btnStopWcThumbs');
+    const statusEl = document.getElementById('wcThumbGenStatus');
+    const progWrap = document.getElementById('wcThumbProgressWrap');
+    const progBar  = document.getElementById('wcThumbProgressBar');
+
+    if (btnStart) btnStart.disabled = true;
+    if (btnStop) btnStop.classList.remove('d-none');
+    if (progWrap) progWrap.classList.remove('d-none');
+
+    let okCount = 0;
+    for (let i = 0; i < cola.length; i++) {
+        if (!wcGenActivo) break;
+        const item = cola[i];
+        if (statusEl) statusEl.innerText = `${i + 1} / ${cola.length} — ${item.name}`;
+        if (progBar) progBar.style.width = Math.round(((i) / cola.length) * 100) + '%';
+
+        try {
+            const data = await _pedirThumbWildcard(item);
+			if (data.error) {
+                SwalDark.fire({ icon: 'warning', title: GartyLang.wild_gen_stopped_title || 'Lote detenido', text: `${item.name}: ${data.error}` });
+                break;
+            }
+            if (data.success && data.thumb) {
+                item.thumb = data.thumb;
+                okCount++;
+                renderizarWildcards(wildcardsVisiblesActuales);
+            }
+        } catch (e) {
+            SwalDark.fire({ icon: 'error', title: GartyLang.swal_net_err_title || 'Error de red', text: e.message });
+            break;
+        }
+    }
+
+    wcGenActivo = false;
+    if (btnStart) btnStart.disabled = false;
+    if (btnStop) btnStop.classList.add('d-none');
+    if (progBar) progBar.style.width = '100%';
+    if (statusEl) statusEl.innerText = `${GartyLang.wild_gen_completed || 'Completado'} (${okCount}/${cola.length})`;
 }
 
 // --- MÓDULO: GESTOR DE PROMPTS BBDD ---

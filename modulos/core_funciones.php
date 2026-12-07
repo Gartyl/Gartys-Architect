@@ -63,38 +63,42 @@ function cargarWorkflowJSON($ruta_archivo, $reemplazos) {
 }
 
 function process_dynamic_prompts($text, $depth = 0) {
-    // 1. Conectamos ambas rutas: la local y la de ComfyUI
+    if ($depth > 10 || empty($text)) return $text;
+
+    $texto_inicial = $text;
     $wildcards_dir_local = __DIR__ . '/../wildcards';
     $comfy_base = defined('COMFY_MODELS_DIR') ? dirname(rtrim(COMFY_MODELS_DIR, '/\\')) : 'C:/ComfyUI';
     $comfy_wildcards_dir = $comfy_base . '/custom_nodes/comfyui-dynamicprompts/wildcards';
 
-    if ($depth > 10 || empty($text)) return $text; 
-
-    // Procesar opciones en línea {opcion1|opcion2}
+    // 1. Opciones en línea {opcion1|opcion2}
     $text = preg_replace_callback('/\{([^{}]*)\}/', function($matches) {
         $options = explode('|', $matches[1]);
         return trim($options[array_rand($options)]);
     }, $text);
 
-    // Procesar wildcards externos
-	if (preg_match_all('/__([a-zA-Z0-9_\-\/\\\]+)__/', $text, $matches)) {
-        $wildcards_unicos = array_unique($matches[1]);
-        
-        foreach ($wildcards_unicos as $wildcard) {
-            $valor_elegido = "__" . $wildcard . "__"; 
-            $wildcard_limpio = str_replace('\\', '/', $wildcard);
-            
+    // 2. Wildcards externos __ruta/wildcard__ (admite espacios y símbolos como &)
+    $cache_opciones = [];
+    $text = preg_replace_callback('/__([^_\r\n{}](?:[^\r\n{}]*?[^_\r\n{}])?)__/', function($m) use ($wildcards_dir_local, $comfy_wildcards_dir, &$cache_opciones) {
+        $wildcard = $m[1];
+        $wildcard_limpio = trim(str_replace('\\', '/', $wildcard), '/');
+        if ($wildcard_limpio === '' || strpos($wildcard_limpio, '..') !== false) {
+            return $m[0];
+        }
+
+        if (!isset($cache_opciones[$wildcard_limpio])) {
             $partes_pedido = explode('/', $wildcard_limpio);
-            $root_key = trim($partes_pedido[0]); 
-            
-            $rutas_busqueda = [];
-            
-            // A) Búsqueda por archivo directo
-            $rutas_busqueda[] = $wildcards_dir_local . '/' . $wildcard_limpio . '.txt';
-            $rutas_busqueda[] = $comfy_wildcards_dir . '/' . $wildcard_limpio . '.txt';
-            $rutas_busqueda[] = $comfy_wildcards_dir . '/' . $wildcard_limpio . '.yaml';
-            $rutas_busqueda[] = $comfy_wildcards_dir . '/' . $wildcard_limpio . '.yml';
-            
+            $root_key = trim($partes_pedido[0]);
+
+            // A) Búsqueda directa (Local .txt -> ComfyUI .txt -> YAML directos/padres)
+            $rutas_busqueda = [
+                $wildcards_dir_local . '/' . $wildcard_limpio . '.txt',
+                $comfy_wildcards_dir . '/' . $wildcard_limpio . '.txt',
+                $comfy_wildcards_dir . '/' . $wildcard_limpio . '.yaml',
+                $comfy_wildcards_dir . '/' . $wildcard_limpio . '.yml',
+                $wildcards_dir_local . '/' . $wildcard_limpio . '.yaml',
+                $wildcards_dir_local . '/' . $wildcard_limpio . '.yml'
+            ];
+
             $ruta_actual_busq = $wildcard_limpio;
             while (strpos($ruta_actual_busq, '/') !== false) {
                 $ruta_actual_busq = substr($ruta_actual_busq, 0, strrpos($ruta_actual_busq, '/'));
@@ -106,114 +110,102 @@ function process_dynamic_prompts($text, $depth = 0) {
 
             $filepath_encontrado = '';
             foreach ($rutas_busqueda as $ruta) {
-                if (file_exists($ruta)) {
+                if (is_file($ruta)) {
                     $filepath_encontrado = $ruta;
                     break;
                 }
             }
 
-            // B) ESCÁNER PROFUNDO RECURSIVO (Busca en TODAS las subcarpetas)
-            if (empty($filepath_encontrado)) {
-                $carpetas_escanear = [$comfy_wildcards_dir, $wildcards_dir_local];
-                foreach ($carpetas_escanear as $carpeta) {
-                    if (is_dir($carpeta)) {
-                        try {
-                            $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($carpeta));
-                            foreach ($iterator as $file) {
-                                if ($file->isFile()) {
-                                    $ext_arch = strtolower($file->getExtension());
-                                    if ($ext_arch === 'yaml' || $ext_arch === 'yml') {
-                                        $contenido_yaml = file_get_contents($file->getPathname());
-                                        if (preg_match('/^' . preg_quote($root_key, '/') . '\s*:/m', $contenido_yaml)) {
-                                            $filepath_encontrado = $file->getPathname();
-                                            break 2; // Rompe el iterador y el foreach de carpetas
-                                        }
-                                    }
+            // B) Escáner profundo recursivo en YAML por clave raíz
+            if ($filepath_encontrado === '') {
+                foreach ([$comfy_wildcards_dir, $wildcards_dir_local] as $carpeta) {
+                    if (!is_dir($carpeta)) continue;
+                    try {
+                        $iterator = new RecursiveIteratorIterator(
+                            new RecursiveDirectoryIterator($carpeta, RecursiveDirectoryIterator::SKIP_DOTS)
+                        );
+                        foreach ($iterator as $file) {
+                            if (!$file->isFile()) continue;
+                            $ext_arch = strtolower($file->getExtension());
+                            if ($ext_arch === 'yaml' || $ext_arch === 'yml') {
+                                $contenido_yaml = @file_get_contents($file->getPathname());
+                                if ($contenido_yaml !== false && preg_match('/^' . preg_quote($root_key, '/') . '\s*:/m', $contenido_yaml)) {
+                                    $filepath_encontrado = $file->getPathname();
+                                    break 2;
                                 }
                             }
-                        } catch (Exception $e) {}
-                    }
+                        }
+                    } catch (Exception $e) {}
                 }
             }
 
-            if (!empty($filepath_encontrado)) {
+            $opciones = [];
+            if ($filepath_encontrado !== '') {
                 $ext = strtolower(pathinfo($filepath_encontrado, PATHINFO_EXTENSION));
-                $contenido = file_get_contents($filepath_encontrado);
-                $opciones = [];
+                $contenido = @file_get_contents($filepath_encontrado) ?: '';
 
                 if ($ext === 'txt') {
-                    $lines = explode("\n", $contenido);
-                    foreach ($lines as $line) {
+                    foreach (explode("\n", $contenido) as $line) {
                         $line = trim($line);
-                        if (!empty($line) && strpos($line, '#') !== 0) {
+                        if ($line !== '' && $line[0] !== '#') {
                             $opciones[] = $line;
                         }
                     }
                 } elseif ($ext === 'yaml' || $ext === 'yml') {
-                    // === PARSER INTELIGENTE DE YAML ===
-                    array_shift($partes_pedido); 
-                    
-                    $lineas_yaml = explode("\n", $contenido);
+                    $objetivo_full = strtolower($wildcard_limpio);
+                    $objetivo_sin_raiz = (count($partes_pedido) > 1)
+                        ? strtolower(implode('/', array_slice($partes_pedido, 1)))
+                        : '';
+
+                    $opciones_full = [];
+                    $opciones_rel  = [];
                     $ruta_yaml_actual = [];
-                    $niveles_indent = [];
+                    $niveles_indent   = [];
 
-                    foreach ($lineas_yaml as $linea) {
+                    foreach (explode("\n", $contenido) as $linea) {
                         $linea_limpia = trim($linea);
-                        if ($linea_limpia === '' || strpos($linea_limpia, '#') === 0 || strpos($linea_limpia, '---') === 0) continue;
+                        if ($linea_limpia === '' || $linea_limpia[0] === '#' || str_starts_with($linea_limpia, '---')) continue;
 
-                        preg_match('/^([ \t]*)/', $linea, $match_espacios);
-                        $indent = strlen(str_replace("\t", "    ", $match_espacios[1]));
-
-                        // Captura descripciones largas completas
-                        if (preg_match('/^[ \t]*-\s*(.*)$/', $linea, $match_lista)) {
+                        if (preg_match('/^[ \t]*-\s+(.+)$/', $linea, $match_lista)) {
                             $valor = trim($match_lista[1], "\"' \t\r");
-                            
-                            // Filtra etiquetas mal formadas para que no rompan la lista
-                            if (empty($valor) || strpos($valor, ':') === (strlen($valor) - 1)) continue;
+                            if ($valor === '' || substr($valor, -1) === ':') continue;
 
-                            $coincide = true;
-                            if (!empty($partes_pedido)) {
-                                $ruta_str = '/' . strtolower(implode('/', $ruta_yaml_actual)) . '/';
-                                foreach ($partes_pedido as $parte) {
-                                    if (strpos($ruta_str, '/' . strtolower($parte) . '/') === false) {
-                                        $coincide = false;
-                                        break;
-                                    }
-                                }
+                            $ruta_actual_str = strtolower(implode('/', $ruta_yaml_actual));
+                            if ($ruta_actual_str === $objetivo_full || str_starts_with($ruta_actual_str, $objetivo_full . '/')) {
+                                $opciones_full[] = $valor;
+                            } elseif ($objetivo_sin_raiz !== '' && ($ruta_actual_str === $objetivo_sin_raiz || str_starts_with($ruta_actual_str, $objetivo_sin_raiz . '/'))) {
+                                $opciones_rel[] = $valor;
                             }
-                            
-                            if ($coincide) {
-                                $opciones[] = $valor;
-                            }
-                        } 
-                        // Captura cualquier etiqueta YAML (incluso con caracteres especiales como "&")
-                        elseif (preg_match('/^[ \t]*([^-][^:]*):\s*$/', $linea, $match_clave)) {
-                            $clave = trim($match_clave[1], "\"' \t\r");
-                            
+                        } elseif (preg_match('/^([ \t]*)([^:#][^:]*?):\s*(?:#.*)?$/', $linea, $match_clave)) {
+                            $indent = strlen(str_replace("\t", '  ', $match_clave[1]));
+                            $clave  = trim($match_clave[2], "\"' \t\r");
+                            if ($clave === '') continue;
+
                             while (!empty($niveles_indent) && end($niveles_indent) >= $indent) {
                                 array_pop($niveles_indent);
                                 array_pop($ruta_yaml_actual);
                             }
-                            
-                            $niveles_indent[] = $indent;
+                            $niveles_indent[]   = $indent;
                             $ruta_yaml_actual[] = $clave;
                         }
                     }
-                }
 
-                if (!empty($opciones)) {
-                    $valor_elegido = $opciones[array_rand($opciones)];
+                    $opciones = !empty($opciones_full) ? $opciones_full : $opciones_rel;
                 }
             }
-            
-            $text = str_replace("__" . $wildcard . "__", $valor_elegido, $text);
+
+            $cache_opciones[$wildcard_limpio] = $opciones;
         }
-    }
-	
-    if (preg_match('/\{.*?\}/', $text) || preg_match('/__.*?__/', $text)) {
+
+        $pool = $cache_opciones[$wildcard_limpio];
+        return !empty($pool) ? $pool[array_rand($pool)] : $m[0];
+    }, $text);
+
+    // 3. Recursión solo si hubo algún reemplazo real (evita bucles infinitos con wildcards inexistentes)
+    if ($text !== $texto_inicial && (preg_match('/\{[^{}]*\}/', $text) || preg_match('/__[^_\r\n{}]+__/', $text))) {
         $text = process_dynamic_prompts($text, $depth + 1);
     }
-    
+
     return preg_replace('/\s+/', ' ', $text);
 }
 

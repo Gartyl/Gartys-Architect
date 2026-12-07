@@ -272,66 +272,388 @@ if ($action === 'generar_prompt_sorpresa') {
     }
 }
 
-if ($action === 'get_wildcards') {
-    $files = [];
+// ==============================================================================
+// --- HELPERS INTERNOS: ESCÁNER Y MINIATURAS DE WILDCARDS ---
+// ==============================================================================
+function buscarThumbWildcard($wc_path, $local_thumbs_dir, $comfy_wc_dir, $yaml_dir = '') {
+    $exts = ['webp', 'png', 'jpg', 'jpeg'];
+    $wc_clean = ltrim(str_replace('\\', '/', $wc_path), '/');
 
-    // 1. CARPETA LOCAL (Los .txt clásicos de Garty's Architect)
-    $wildcards_dir_local = __DIR__ . '/../wildcards';
-    if (is_dir($wildcards_dir_local)) {
-        $items = scandir($wildcards_dir_local);
-        foreach ($items as $item) {
-            if (pathinfo($item, PATHINFO_EXTENSION) === 'txt') { 
-                $files[] = basename($item, '.txt'); 
+    // 1. Carpeta propia de la app: wildcards_thumbs/ (carga directa HTTP, sin PHP)
+    if (is_dir($local_thumbs_dir)) {
+        foreach ($exts as $ext) {
+            $cand = $local_thumbs_dir . '/' . $wc_clean . '.' . $ext;
+            if (is_file($cand)) {
+                $url_rel = implode('/', array_map('rawurlencode', explode('/', $wc_clean . '.' . $ext)));
+                return 'wildcards_thumbs/' . $url_rel . '?v=' . filemtime($cand);
             }
         }
     }
 
-    // 2. CARPETA COMFYUI DYNAMIC PROMPTS (Soporte .txt y .yaml avanzado)
-    // Calculamos la ruta base de ComfyUI (Ej: quitando '/models' a la constante)
-    $comfy_base = defined('COMFY_MODELS_DIR') ? dirname(rtrim(COMFY_MODELS_DIR, '/\\')) : 'C:/ComfyUI';
-    $comfy_wildcards_dir = $comfy_base . '/custom_nodes/comfyui-dynamicprompts/wildcards';
+    // 2. Miniaturas incluidas en packs dentro de ComfyUI (thumbnails/... o junto al YAML)
+    $bases_busqueda = [];
+    if ($yaml_dir !== '' && is_dir($yaml_dir . '/thumbnails')) $bases_busqueda[] = $yaml_dir . '/thumbnails';
+    if ($yaml_dir !== '' && is_dir(dirname($yaml_dir) . '/thumbnails')) $bases_busqueda[] = dirname($yaml_dir) . '/thumbnails';
+    if ($comfy_wc_dir !== '' && is_dir($comfy_wc_dir . '/thumbnails')) $bases_busqueda[] = $comfy_wc_dir . '/thumbnails';
+    if ($yaml_dir !== '' && is_dir($yaml_dir)) $bases_busqueda[] = $yaml_dir;
 
-    if (is_dir($comfy_wildcards_dir)) {
-        try {
-            $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($comfy_wildcards_dir));
-            foreach ($iterator as $file) {
-                if ($file->isDir()) continue;
-                
-                $ext = strtolower($file->getExtension());
-                $ruta_relativa = str_replace('\\', '/', str_replace($comfy_wildcards_dir . DIRECTORY_SEPARATOR, '', $file->getPathname()));
-                
-                if ($ext === 'txt') {
-                    // Si el usuario mete un txt en una subcarpeta de ComfyUI (ej: magia/alien.txt), sacamos "magia/alien"
-                    $files[] = preg_replace('/\.txt$/i', '', ltrim($ruta_relativa, '/'));
-                } 
-                elseif ($ext === 'yaml' || $ext === 'yml') {
-                    // Escáner en vivo del YAML: Extrae las ramas para convertirlas en botones
-                    $contenido = file_get_contents($file->getPathname());
-                    $lineas = explode("\n", $contenido);
-                    $raiz_actual = '';
-
-                    foreach ($lineas as $linea) {
-                        // Detecta la raíz principal (Ej: "cf-ancient-egypt:")
-                        if (preg_match('/^([a-zA-Z0-9_\-]+):\s*$/', $linea, $matches)) {
-                            $raiz_actual = $matches[1];
-                        }
-                        // Detecta los sub-nodos (Ej: "  prompt-full:")
-                        elseif (!empty($raiz_actual) && preg_match('/^[ \t]+([a-zA-Z0-9_\-]+):\s*$/', $linea, $matches)) {
-                            $files[] = $raiz_actual . '/' . $matches[1];
-                        }
+    $comfy_real = $comfy_wc_dir ? realpath($comfy_wc_dir) : false;
+    if ($comfy_real) {
+        foreach (array_unique($bases_busqueda) as $base) {
+            foreach ($exts as $ext) {
+                $cand = $base . '/' . $wc_clean . '.' . $ext;
+                if (is_file($cand)) {
+                    $real_cand = realpath($cand);
+                    if ($real_cand && strpos($real_cand, $comfy_real) === 0) {
+                        $rel = ltrim(str_replace('\\', '/', substr($real_cand, strlen($comfy_real))), '/');
+                        return 'procesar.php?action=get_wildcard_thumb&f=' . rawurlencode($rel);
                     }
                 }
             }
-        } catch (Exception $e) {
-            // Silenciamos si hay problemas de permisos al leer la carpeta de ComfyUI
         }
     }
 
-    // Limpiamos duplicados, ordenamos alfabéticamente y enviamos al modal
-    $files = array_unique($files);
-    sort($files); 
-    
-    echo json_encode(['wildcards' => array_values($files)]);
+    return '';
+}
+
+function parsearYamlWildcards($filepath) {
+    $lineas = @file($filepath, FILE_IGNORE_NEW_LINES);
+    if (!$lineas) return [];
+
+    $stack = [];
+    $nodos = [];       // path => ['sample' => string, 'has_items' => bool]
+    $last_path = '';
+
+    foreach ($lineas as $raw) {
+        $trim = trim($raw);
+        if ($trim === '' || $trim[0] === '#') continue;
+
+        // Línea de elemento de lista ("- prompt..." tanto sangrada como en columna 0)
+        if (preg_match('/^[ \t]*-\s+(.+)$/', $raw, $m)) {
+            if ($last_path !== '') {
+                $nodos[$last_path]['has_items'] = true;
+                if ($nodos[$last_path]['sample'] === '') {
+                    $txt = trim($m[1], " \t\r\n\"'");
+                    $nodos[$last_path]['sample'] = $txt;
+                }
+            }
+            continue;
+        }
+
+        // Clave YAML multinivel ("clave:" o "  sub_clave:")
+        if (preg_match('/^([ \t]*)([^:#][^:]*?):\s*(?:#.*)?$/', $raw, $m)) {
+            $indent = strlen(str_replace("\t", '  ', $m[1]));
+            $key = trim($m[2], " \t\"'");
+            if ($key === '') continue;
+
+            while (!empty($stack) && end($stack)['indent'] >= $indent) {
+                array_pop($stack);
+            }
+            $stack[] = ['indent' => $indent, 'key' => $key];
+            $path = implode('/', array_column($stack, 'key'));
+
+            if (!isset($nodos[$path])) {
+                $nodos[$path] = ['sample' => '', 'has_items' => false];
+            }
+            $last_path = $path;
+        }
+    }
+
+    // Devolvemos solo las ramas hoja con elementos (evita carpetas vacías intermedias)
+    $resultado = [];
+    foreach ($nodos as $path => $info) {
+        if ($info['has_items']) {
+            $resultado[$path] = $info['sample'];
+        }
+    }
+    if (empty($resultado)) {
+        foreach ($nodos as $path => $info) {
+            $resultado[$path] = $info['sample'];
+        }
+    }
+    return $resultado;
+}
+
+if ($action === 'get_wildcards') {
+    $items_map = []; // path => ['name', 'group', 'thumb', 'sample', 'source']
+    $local_thumbs_dir = __DIR__ . '/../wildcards_thumbs';
+
+    $comfy_base = defined('COMFY_MODELS_DIR') ? dirname(rtrim(COMFY_MODELS_DIR, '/\\')) : 'C:/ComfyUI';
+    $comfy_wildcards_dir = $comfy_base . '/custom_nodes/comfyui-dynamicprompts/wildcards';
+
+    // 1. CARPETA LOCAL (.txt clásicos de Garty's Architect)
+    $wildcards_dir_local = __DIR__ . '/../wildcards';
+    if (is_dir($wildcards_dir_local)) {
+        foreach (scandir($wildcards_dir_local) as $item) {
+            if (strtolower(pathinfo($item, PATHINFO_EXTENSION)) === 'txt') {
+                $name = basename($item, '.txt');
+                $sample = '';
+                $lineas = @file($wildcards_dir_local . '/' . $item, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+                if ($lineas) {
+                    foreach ($lineas as $l) {
+                        $l = trim($l);
+                        if ($l !== '' && $l[0] !== '#') { $sample = $l; break; }
+                    }
+                }
+                $items_map[$name] = [
+                    'name'   => $name,
+                    'group'  => 'Local (.txt)',
+                    'thumb'  => buscarThumbWildcard($name, $local_thumbs_dir, $comfy_wildcards_dir),
+                    'sample' => $sample,
+                    'source' => 'local'
+                ];
+            }
+        }
+    }
+
+    // 2. CARPETA COMFYUI DYNAMIC PROMPTS (.txt y .yaml multinivel)
+    if (is_dir($comfy_wildcards_dir)) {
+        try {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($comfy_wildcards_dir, RecursiveDirectoryIterator::SKIP_DOTS)
+            );
+            foreach ($iterator as $file) {
+                if ($file->isDir()) continue;
+
+                $ext = strtolower($file->getExtension());
+                $ruta_relativa = ltrim(str_replace('\\', '/', str_replace($comfy_wildcards_dir, '', $file->getPathname())), '/');
+                $yaml_dir = dirname($file->getPathname());
+
+                if ($ext === 'txt') {
+                    $name = preg_replace('/\.txt$/i', '', $ruta_relativa);
+                    $sample = '';
+                    $lineas = @file($file->getPathname(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+                    if ($lineas) {
+                        foreach ($lineas as $l) {
+                            $l = trim($l);
+                            if ($l !== '' && $l[0] !== '#') { $sample = $l; break; }
+                        }
+                    }
+                    $partes = explode('/', $name);
+                    $grupo = (count($partes) > 1) ? $partes[0] : 'ComfyUI (.txt)';
+                    $items_map[$name] = [
+                        'name'   => $name,
+                        'group'  => $grupo,
+                        'thumb'  => buscarThumbWildcard($name, $local_thumbs_dir, $comfy_wildcards_dir, $yaml_dir),
+                        'sample' => $sample,
+                        'source' => 'comfy'
+                    ];
+                } elseif ($ext === 'yaml' || $ext === 'yml') {
+                    $parsed = parsearYamlWildcards($file->getPathname());
+                    foreach ($parsed as $name => $sample) {
+                        $partes = explode('/', $name);
+                        $grupo = $partes[0];
+                        $items_map[$name] = [
+                            'name'   => $name,
+                            'group'  => $grupo,
+                            'thumb'  => buscarThumbWildcard($name, $local_thumbs_dir, $comfy_wildcards_dir, $yaml_dir),
+                            'sample' => $sample,
+                            'source' => 'yaml'
+                        ];
+                    }
+                }
+            }
+        } catch (Exception $e) {}
+    }
+
+    ksort($items_map, SORT_NATURAL | SORT_FLAG_CASE);
+
+    // 3. MODELOS DISPONIBLES PARA AUTO-MINIATURAS (SYS_REFINER primero, luego SD15/SDXL)
+    $thumb_models = [];
+    try {
+        $stmtM = $pdo->query("
+            SELECT * FROM modelos_ia
+            WHERE activo = 1 AND LOWER(motor) != 'ollama'
+              AND LOWER(categoria) IN ('sys_refiner', 'sd15', 'sdxl')
+            ORDER BY CASE
+                WHEN LOWER(categoria) = 'sys_refiner' THEN 0
+                WHEN LOWER(categoria) = 'sd15' THEN 1
+                ELSE 2
+            END, nombre_archivo ASC
+        ");
+        while ($row = $stmtM->fetch(PDO::FETCH_ASSOC)) {
+            $cat = strtolower($row['categoria'] ?? '');
+            $file = $row['nombre_archivo'] ?? '';
+            if ($file === '') continue;
+            $label = $row['nombre_visible'] ?? $row['nombre'] ?? $row['titulo'] ?? basename($file);
+            $tag = ($cat === 'sys_refiner') ? 'SYS_REFINER ⚡' : strtoupper($cat);
+            $thumb_models[] = [
+                'file'  => $file,
+                'label' => "[{$tag}] {$label}",
+                'cat'   => $cat
+            ];
+        }
+    } catch (Exception $e) {}
+
+    echo json_encode([
+        'wildcards'    => array_keys($items_map),   // Retrocompatibilidad
+        'items'        => array_values($items_map), // Nuevo formato enriquecido
+        'thumb_models' => $thumb_models
+    ]);
+    exit();
+}
+
+// ==============================================================================
+// --- ACCIÓN: GENERADOR AUTOMÁTICO DE MINIATURAS PARA WILDCARDS ---
+// ==============================================================================
+if ($action === 'generar_thumb_wildcard') {
+    $wc_name   = ltrim(str_replace('\\', '/', trim((string)($_POST['wildcard'] ?? ''))), '/');
+    $sample    = trim((string)($_POST['sample'] ?? ''));
+    $template  = trim((string)($_POST['template'] ?? '{item}'));
+    $ckpt_req  = trim((string)($_POST['model_file'] ?? ''));
+
+    if ($wc_name === '' || strpos($wc_name, '..') !== false) {
+        echo json_encode(['error' => __('err_wild_invalid_name')]); exit(); // <-- CAMBIO 1
+    }
+
+    // Validamos el checkpoint contra la BD (priorizando SYS_REFINER si no viene especificado)
+    $model_row = null;
+    try {
+        if ($ckpt_req !== '') {
+            $st = $pdo->prepare("SELECT nombre_archivo, LOWER(categoria) AS cat FROM modelos_ia WHERE nombre_archivo = ? AND activo = 1 LIMIT 1");
+            $st->execute([$ckpt_req]);
+            $model_row = $st->fetch(PDO::FETCH_ASSOC);
+        }
+        if (!$model_row) {
+            $st = $pdo->query("SELECT nombre_archivo, LOWER(categoria) AS cat FROM modelos_ia WHERE activo = 1 AND LOWER(categoria) IN ('sys_refiner', 'sd15', 'sdxl') ORDER BY CASE WHEN LOWER(categoria) = 'sys_refiner' THEN 0 WHEN LOWER(categoria) = 'sd15' THEN 1 ELSE 2 END LIMIT 1");
+            $model_row = $st->fetch(PDO::FETCH_ASSOC);
+        }
+    } catch (Exception $e) {}
+
+    if (!$model_row || empty($model_row['nombre_archivo'])) {
+        echo json_encode(['error' => __('err_wild_no_ckpt')]); exit(); // <-- CAMBIO 2
+    }
+
+    $ckpt_name = $model_row['nombre_archivo'];
+    $es_sdxl   = ($model_row['cat'] === 'sdxl');
+    $res_px    = $es_sdxl ? 768 : 512;
+
+    // Construimos el prompt limpio sustituyendo {item}
+    $item_text = ($sample !== '') ? $sample : str_replace(['/', '_', '-'], ', ', $wc_name);
+    // Eliminamos comodines anidados __algo__ para no confundir al checkpoint
+    $item_text = trim(preg_replace('/__[^_]+__/', '', $item_text), " ,\t\n\r");
+    if ($item_text === '') $item_text = basename($wc_name);
+
+    $prompt_final = (stripos($template, '{item}') !== false)
+        ? str_ireplace('{item}', $item_text, $template)
+        : trim($template . ', ' . $item_text, ', ');
+
+    // Grafo mínimo ultrarrápido de ComfyUI (no ensucia BD ni galería)
+    $workflow = [
+        "1" => ["inputs" => ["ckpt_name" => $ckpt_name], "class_type" => "CheckpointLoaderSimple"],
+        "2" => ["inputs" => ["text" => $prompt_final, "clip" => ["1", 1]], "class_type" => "CLIPTextEncode"],
+        "3" => ["inputs" => ["text" => "text, watermark, signature, blurry, low quality, worst quality, deformed", "clip" => ["1", 1]], "class_type" => "CLIPTextEncode"],
+        "4" => ["inputs" => ["width" => $res_px, "height" => $res_px, "batch_size" => 1], "class_type" => "EmptyLatentImage"],
+        "5" => [
+            "inputs" => [
+                "seed" => random_int(1, 2147483647),
+                "steps" => 15,
+                "cfg" => 6.5,
+                "sampler_name" => "dpmpp_2m",
+                "scheduler" => "karras",
+                "denoise" => 1.0,
+                "model" => ["1", 0],
+                "positive" => ["2", 0],
+                "negative" => ["3", 0],
+                "latent_image" => ["4", 0]
+            ],
+            "class_type" => "KSampler"
+        ],
+        "6" => ["inputs" => ["samples" => ["5", 0], "vae" => ["1", 2]], "class_type" => "VAEDecode"],
+        "7" => ["inputs" => ["images" => ["6", 0]], "class_type" => "PreviewImage"]
+    ];
+
+    $ch = curl_init(rtrim(COMFY_URL, '/') . '/prompt');
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['prompt' => $workflow]));
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+    $resp = curl_exec($ch);
+    curl_close($ch);
+
+    $dec = $resp ? json_decode($resp, true) : null;
+    $prompt_id = $dec['prompt_id'] ?? '';
+    if ($prompt_id === '') {
+        $err_comfy = $dec['error']['message'] ?? __('err_wild_no_ticket'); // <-- CAMBIO 3
+        echo json_encode(['error' => $err_comfy]); exit();
+    }
+
+    // Espera activa corta hasta recoger la imagen (máx. 90 s)
+    $img_info = null;
+    $inicio = time();
+    while ((time() - $inicio) < 90) {
+        usleep(400000); // 0.4 s
+        $chH = curl_init(rtrim(COMFY_URL, '/') . '/history/' . rawurlencode($prompt_id));
+        curl_setopt($chH, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($chH, CURLOPT_TIMEOUT, 5);
+        $rawH = curl_exec($chH);
+        curl_close($chH);
+
+        $hist = $rawH ? json_decode($rawH, true) : null;
+        if (isset($hist[$prompt_id]['outputs']['7']['images'][0])) {
+            $img_info = $hist[$prompt_id]['outputs']['7']['images'][0];
+            break;
+        }
+        if (isset($hist[$prompt_id]['status']['status_str']) && $hist[$prompt_id]['status']['status_str'] === 'error') {
+            echo json_encode(['error' => __('err_wild_comfy_err')]); exit(); // <-- CAMBIO 4
+        }
+    }
+
+    if (!$img_info) {
+        echo json_encode(['error' => __('err_wild_timeout')]); exit(); // <-- CAMBIO 5
+    }
+
+    // Descargamos la imagen desde ComfyUI
+    $view_url = rtrim(COMFY_URL, '/') . '/view?' . http_build_query([
+        'filename'  => $img_info['filename'],
+        'subfolder' => $img_info['subfolder'] ?? '',
+        'type'      => $img_info['type'] ?? 'output'
+    ]);
+    $chV = curl_init($view_url);
+    curl_setopt($chV, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($chV, CURLOPT_TIMEOUT, 15);
+    $bin = curl_exec($chV);
+    curl_close($chV);
+
+    if (!$bin) {
+        echo json_encode(['error' => __('err_wild_download_fail')]); exit(); // <-- CAMBIO 6
+    }
+
+    // Guardamos en wildcards_thumbs/ redimensionada a 256x256 WebP ligero
+    $dest_dir = __DIR__ . '/../wildcards_thumbs/' . dirname($wc_name);
+    if (!is_dir($dest_dir)) @mkdir($dest_dir, 0775, true);
+
+    $ext_final = (function_exists('imagewebp')) ? 'webp' : 'png';
+    $dest_file = __DIR__ . '/../wildcards_thumbs/' . $wc_name . '.' . $ext_final;
+
+    $guardado = false;
+    if (function_exists('imagecreatefromstring')) {
+        $src = @imagecreatefromstring($bin);
+        if ($src) {
+            $sw = imagesx($src); $sh = imagesy($src);
+            $lado = min($sw, $sh);
+            $sx = (int)(($sw - $lado) / 2);
+            $sy = (int)(($sh - $lado) / 2);
+            $dst = imagecreatetruecolor(256, 256);
+            imagecopyresampled($dst, $src, 0, 0, $sx, $sy, 256, 256, $lado, $lado);
+            $guardado = ($ext_final === 'webp') ? @imagewebp($dst, $dest_file, 82) : @imagepng($dst, $dest_file, 6);
+            imagedestroy($src);
+            imagedestroy($dst);
+        }
+    }
+    if (!$guardado) {
+        $ext_final = 'png';
+        $dest_file = __DIR__ . '/../wildcards_thumbs/' . $wc_name . '.png';
+        file_put_contents($dest_file, $bin);
+    }
+
+    $url_rel = implode('/', array_map('rawurlencode', explode('/', $wc_name . '.' . $ext_final)));
+    echo json_encode([
+        'success' => true,
+        'thumb'   => 'wildcards_thumbs/' . $url_rel . '?v=' . time(),
+        'prompt'  => $prompt_final
+    ]);
     exit();
 }
 
