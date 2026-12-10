@@ -4,12 +4,7 @@
 // ==============================================================================
 if (!defined('COMFY_URL')) exit;
 
-global $pdo, $is_pro;
-
-if (empty($is_pro)) {
-    echo json_encode(['error' => __('err_pro_exclusive') ?? 'El Auto-Arquitecto es exclusivo para usuarios PRO.']);
-    exit;
-}
+global $pdo;
 
 $idea = trim($_POST['idea'] ?? '');
 if (empty($idea)) {
@@ -19,8 +14,8 @@ if (empty($idea)) {
 
 // 1. OBTENER MODELOS ACTIVOS Y SUS ETIQUETAS DE LA BASE DE DATOS (excluyendo SeedVR2)
 try {
-    $stmt = $pdo->query("SELECT id, nombre_archivo, categoria, tags_uso FROM modelos_ia WHERE activo = 1 AND LOWER(categoria) IN ('sd15', 'sdxl', 'flux', 'video') AND LOWER(nombre_archivo) NOT LIKE '%seedvr2%'");
-    $modelos_db = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $stmt =$pdo->query("SELECT id, nombre_archivo, categoria, tags_uso FROM modelos_ia WHERE activo = 1 AND LOWER(categoria) IN ('sd15', 'sdxl', 'flux', 'video') AND LOWER(nombre_archivo) NOT LIKE '%seedvr2%'");
+    $modelos_db =$stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {
     echo json_encode(['error' => __('err_db_query') ?? 'Error leyendo la base de datos.']);
     exit;
@@ -33,42 +28,39 @@ if (empty($modelos_db)) {
 
 // 2. CONSTRUIR LISTA NUMERADA PARA EL LLM
 $contexto_modelos = "";
-$fallback_modelo = $modelos_db[0]; 
-$encontrado_flux = false;
+$fallback_modelo = $modelos_db[0];$encontrado_flux = false;
 
-foreach ($modelos_db as $m) {
-    // Si no hay etiquetas, le damos una de propósito general
-    $tags = !empty(trim($m['tags_uso'])) ? $m['tags_uso'] : 'general purpose, any style';
-    // Solo le pasamos el ID y la especialidad. Ocultamos el nombre de archivo para no confundirlo.
-    $contexto_modelos .= "- ID: {$m['id']} | Category: {$m['categoria']} | Specialty: {$tags}\n";
-    
-    // Guardamos el primer FLUX como salvavidas por defecto
+foreach ($modelos_db as $m) {$tags = !empty(trim((string)$m['tags_uso'])) ? trim((string)$m['tags_uso']) : 'general purpose, any style';
+    $contexto_modelos .= "- ID: {$m['id']} | Category: {$m['categoria']} \vert{} Specialty: {$tags}\n";
+
     if (strtolower($m['categoria']) === 'flux' && !$encontrado_flux) {
-        $fallback_modelo = $m;
+        $fallback_modelo =$m;
         $encontrado_flux = true;
     }
 }
 
 // 3. BUSCAR EL MOTOR LLM ACTIVO EN LA BD Y SU KEEP_ALIVE
-$stmt_llm = $pdo->query("SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE activo = 1 AND motor = 'ollama' AND (categoria = 'sys_llm' OR categoria = 'SYS_LLM') LIMIT 1");
-$row_llm = $stmt_llm->fetch(PDO::FETCH_ASSOC);
+$stmt_llm =$pdo->query("SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE activo = 1 AND motor = 'ollama' AND LOWER(categoria) = 'sys_llm' LIMIT 1");
+$row_llm =$stmt_llm->fetch(PDO::FETCH_ASSOC);
 
-// Plan B: Si no hay SYS_LLM, cogemos CUALQUIER modelo de Ollama activo
-if (!$row_llm || empty($row_llm['nombre_archivo'])) {
-    $stmt_fb = $pdo->query("SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE activo = 1 AND motor = 'ollama' LIMIT 1");
-    $row_llm = $stmt_fb->fetch(PDO::FETCH_ASSOC);
+if (!$row_llm \vert{}\vert{} empty($row_llm['nombre_archivo'])) {
+    $stmt_fb =$pdo->query("SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE activo = 1 AND motor = 'ollama' LIMIT 1");
+    $row_llm =$stmt_fb->fetch(PDO::FETCH_ASSOC);
 }
 
-// Plan C: Si no hay absolutamente ningún modelo de texto configurado, abortamos con gracia
-if (!$row_llm || empty($row_llm['nombre_archivo'])) {
+if (!$row_llm \vert{}\vert{} empty($row_llm['nombre_archivo'])) {
     echo json_encode(['error' => __('err_no_sys_llm_active') ?? 'Error: No hay ningún modelo de texto (Ollama) activo en el sistema.']);
     exit;
 }
 
-$llm_model = $row_llm['nombre_archivo'];
-$keep_alive_val = (!empty(trim($row_llm['keep_alive']))) ? trim($row_llm['keep_alive']) : 0;
+$llm_model =$row_llm['nombre_archivo'];
+$ka_raw = (isset($row_llm['keep_alive']) && trim((string)$row_llm['keep_alive']) !== '') ? trim((string)$row_llm['keep_alive']) : '0';
+if ($ka_raw === '0' || $ka_raw === 0)$keep_alive_val = 0;
+elseif ($ka_raw === '-1' || $ka_raw === -1)$keep_alive_val = -1;
+elseif (is_numeric($ka_raw)) $keep_alive_val =$ka_raw . 'm';
+else $keep_alive_val =$ka_raw;
 
-// 4. EL PROMPT MAESTRO (Solo pedimos que devuelva el ID del modelo)
+// 4. PROMPT MAESTRO (Alineado con las proporciones reales de panel_principal.php)
 $system_prompt = "You are an expert AI routing system.
 Analyze the USER PROMPT and match it with the best model from the MODELS LIST based on its 'Specialty'.
 
@@ -79,7 +71,7 @@ USER PROMPT: \"{$idea}\"
 
 RULES:
 1. Select the single best 'ID' from the list that matches the user's request.
-2. Determine the best proportion based on the subject: '1024x1024' (square/logos/products), '896x1152' (portraits/vertical), or '1152x896' (landscapes/cinematic/horizontal).
+2. Determine the best proportion based on the subject: '1024x1024' (square/logos/products), '896x1152' (portraits/vertical), or '1344x768' (landscapes/cinematic/horizontal).
 3. Output ONLY a valid JSON object. No markdown, no greetings, no explanations.
 
 EXAMPLE OUTPUT:
@@ -88,66 +80,67 @@ EXAMPLE OUTPUT:
   \"proporcion\": \"1024x1024\"
 }";
 
-// 5. PETICIÓN A OLLAMA (Inyectando el Keep Alive dinámico)
+// 5. PETICIÓN A OLLAMA
 $ch = curl_init("http://" . LLM_IP . ":" . LLM_PORT . "/api/generate");
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_POST, true);
-curl_setopt($ch, CURLOPT_TIMEOUT, 15); 
+curl_setopt($ch, CURLOPT_TIMEOUT, 45);
 curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
     'model' => $llm_model,
     'prompt' => $system_prompt,
     'stream' => false,
     'format' => 'json',
-    'keep_alive' => $keep_alive_val, // <--- CABLEADO DE SEGURIDAD
-    'options' => ['temperature' => 0.0] // 0 Creatividad. Obediencia absoluta.
+    'keep_alive' => $keep_alive_val,
+    'options' => ['temperature' => 0.0]
 ]));
 curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
 
-$res = curl_exec($ch);
-$http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-$ch = null;
+$res = curl_exec($ch);$http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);$ch = null;
 
-// 6. EXTRACCIÓN DEL ID 
+// 6. EXTRACCIÓN DEL ID Y PROPORCIÓN
 $id_elegido = null;
 $proporcion_elegida = "1024x1024";
 $raw_json = "";
 
-if ($http_code === 200 && $res) {
+if ($http_code === 200 &&$res) {
     $llm_response = json_decode($res, true);
     if (isset($llm_response['response'])) {
-        $raw_json = $llm_response['response'];
-        // Usamos Regex para ignorar texto basura y capturar solo las llaves {}
-        if (preg_match('/\{[\s\S]*\}/', $raw_json, $matches)) {
+        $raw_json = preg_replace('/<think>[\s\S]*?<\/think>/i', '', (string)$llm_response['response']);
+        if (preg_match('/\{[\s\S]*\}/', $raw_json,$matches)) {
             $datos_json = json_decode($matches[0], true);
             if (isset($datos_json['id_modelo'])) $id_elegido = intval($datos_json['id_modelo']);
-            if (isset($datos_json['proporcion'])) $proporcion_elegida = $datos_json['proporcion'];
+            if (!empty($datos_json['proporcion'])) {
+                $prop_tmp = trim((string)$datos_json['proporcion']);
+                if ($prop_tmp === '1152x896')$prop_tmp = '1344x768';
+                if (in_array($prop_tmp, ['1024x1024', '896x1152', '1344x768'], true)) {
+                    $proporcion_elegida =$prop_tmp;
+                }
+            }
         }
     }
 }
 
-// 7. BÚSQUEDA DEL MODELO EN LA BD Y RECONSTRUCCIÓN EXACTA PARA EL JAVASCRIPT
-$modelo_final = $fallback_modelo;
+// 7. BÚSQUEDA DEL MODELO EN LA BD Y RECONSTRUCCIÓN PARA EL FRONTEND
+$modelo_final =$fallback_modelo;
 $uso_fallback = true;
 
 if ($id_elegido !== null) {
-    foreach ($modelos_db as $m) {
-        if ($m['id'] == $id_elegido) {
-            $modelo_final = $m;
+    foreach ($modelos_db as$m) {
+        if ($m['id'] ==$id_elegido) {
+            $modelo_final =$m;
             $uso_fallback = false;
             break;
         }
     }
 }
 
-$cat_map = ['sd15' => '[SD15]', 'sdxl' => '[SDXL]', 'flux' => '[NATURAL_IMAGE]', 'video' => '[VIDEO]'];
-$cat_frontend = $cat_map[strtolower($modelo_final['categoria'])] ?? '[NATURAL_IMAGE]';
+$cat_map = ['sd15' => '[SD15]', 'sdxl' => '[SDXL]', 'flux' => '[NATURAL_IMAGE]', 'video' => '[VIDEO]'];$cat_frontend = $cat_map[strtolower($modelo_final['categoria'])] ?? '[NATURAL_IMAGE]';
 
-// Recreamos exactamente la estructura que usaba tu JSON antiguo
 $reglas = [
     "categoria" => $cat_frontend,
-    "modelo_keyword" => strtolower($modelo_final['categoria']), // <- ¡Esta era la llave que rompía el JS!
+    "modelo_keyword" => strtolower($modelo_final['categoria']),
     "modelo_exacto" => $modelo_final['nombre_archivo'],
-    "modelo_id" => $modelo_final['id'], // Añadida por seguridad extra
+    "modelo_id" => $modelo_final['id'],
     "proporcion" => $proporcion_elegida
 ];
 
@@ -156,8 +149,7 @@ $debug_info = "--- NUEVA CONSULTA AUTO-ARQUITECTO (V3) ---\n";
 $debug_info .= "FECHA: " . date("Y-m-d H:i:s") . "\n";
 $debug_info .= "IDEA USUARIO: $idea\n\n";
 $debug_info .= "RESPUESTA CRUDA DEL LLM:\n$raw_json\n\n";
-if ($uso_fallback) {
-    $debug_info .= "⚠ ERROR. SE USÓ FALLBACK. EL LLM NO DEVOLVIÓ UN ID VÁLIDO.\n";
+if ($uso_fallback) {$debug_info .= "⚠ ERROR. SE USÓ FALLBACK. EL LLM NO DEVOLVIÓ UN ID VÁLIDO.\n";
 } else {
     $debug_info .= "✅ ID $id_elegido MAPEADO CORRECTAMENTE AL MODELO: " . $modelo_final['nombre_archivo'] . "\n";
 }

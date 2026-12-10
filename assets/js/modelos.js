@@ -77,9 +77,9 @@ window.autoSelectModelByTag = function(tag) {
     let keyword = '';
     switch(tag) {
         case '[SD15]': keyword = 'sd15'; break;
-        case '[SDXL]': 
-        case '[NATURAL_IMAGE]': keyword = 'flux'; break;
-        case '[VIDEO]': keyword = 'video'; break; 
+		case '[SDXL]': keyword = 'sdxl'; break;
+		case '[NATURAL_IMAGE]': keyword = 'flux'; break;
+		case '[VIDEO]': keyword = 'video'; break; 
         default: return; 
     }
 
@@ -257,23 +257,10 @@ function updateModelFilter(category) {
                 
                 grupos[cat].forEach(m => {
                     const opt = document.createElement('option');
-                    opt.value = m.id; 
-                    if (m.categoria) opt.dataset.categoria = m.categoria;
-                    if (m.nombre_archivo) opt.dataset.archivo = m.nombre_archivo;
-                    
-                    const archLow = (m.nombre_archivo || '').toLowerCase();
-					const visLow  = (m.nombre_visual || '').toLowerCase();
-					const catLow  = (m.categoria || '').toLowerCase();
-					const esSv2   = archLow.includes('seedvr2') || visLow.includes('seedvr2');
-					const esMmImg = archLow.includes('minimax') && archLow.includes('image');
-					const esVid   = (catLow === 'video' && !esMmImg);
-					let esPro     = esSv2 || esVid || (m.nivel_acceso === 'avanzado' || m.nivel_acceso === 'pro');
-                    if (typeof currentUserRole !== 'undefined' && currentUserRole === 'free' && esPro) {
-                        opt.disabled = true;
-                        opt.textContent = m.nombre_visual + ' 🔒 (Pro)';
-                    } else {
-                        opt.textContent = m.nombre_visual;
-                    }
+					opt.value = m.id;
+					if (m.categoria) opt.dataset.categoria = m.categoria;
+					if (m.nombre_archivo) opt.dataset.archivo = m.nombre_archivo;
+					opt.textContent = m.nombre_visual;
                     optGroup.appendChild(opt);
                 });
                 modelSel.appendChild(optGroup);
@@ -282,23 +269,10 @@ function updateModelFilter(category) {
             // Comportamiento normal (sin grupos) para las pestañas de generación dedicadas
             modelosFiltradosDB.forEach(m => {
                 const opt = document.createElement('option');
-                opt.value = m.id; 
+                opt.value = m.id;
                 if (m.categoria) opt.dataset.categoria = m.categoria;
                 if (m.nombre_archivo) opt.dataset.archivo = m.nombre_archivo;
-                
-                const archLow = (m.nombre_archivo || '').toLowerCase();
-				const visLow  = (m.nombre_visual || '').toLowerCase();
-				const catLow  = (m.categoria || '').toLowerCase();
-				const esSv2   = archLow.includes('seedvr2') || visLow.includes('seedvr2');
-				const esMmImg = archLow.includes('minimax') && archLow.includes('image');
-				const esVid   = (catLow === 'video' && !esMmImg);
-				let esPro     = esSv2 || esVid || (m.nivel_acceso === 'avanzado' || m.nivel_acceso === 'pro');
-                if (typeof currentUserRole !== 'undefined' && currentUserRole === 'free' && esPro) {
-                    opt.disabled = true;
-                    opt.textContent = m.nombre_visual + ' 🔒 (Pro)';
-                } else {
-                    opt.textContent = m.nombre_visual;
-                }
+                opt.textContent = m.nombre_visual;
                 modelSel.appendChild(opt);
             });
         }
@@ -703,8 +677,9 @@ function syncLorasWithSelectedModel() {
 
 // --- MÓDULO: TABLAS ADMINISTRADOR ---
 function abrirGestorModelos() {
-    const modal = new bootstrap.Modal(document.getElementById('modalGestorModelos'));
-    modal.show();
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalGestorModelos'));
+	
+	modal.show();
     cargarTablaModelos();
 }
 
@@ -721,9 +696,6 @@ async function cargarTablaModelos() {
         
         if (data.modelos && data.modelos.length > 0) {
             tbody.innerHTML = data.modelos.map(m => {
-                let candado = (typeof currentUserRole !== 'undefined' && currentUserRole === 'free' && (m.nivel_acceso === 'avanzado' || m.nivel_acceso === 'pro')) 
-                              ? ` <span class="text-warning small fw-bold" title="${GartyLang.msg_pro_exclusive || 'Exclusivo Pro'}">🔒 (Pro)</span>` 
-                              : '';
                 let textoNivel = (m.nivel_acceso === 'avanzado') ? (GartyLang.adm_lvl_adv || 'Avanzado') : (GartyLang.adm_lvl_user || 'Usuario');
 
                 let badgeUnbundled = (m.es_unbundled == 1) 
@@ -752,7 +724,7 @@ async function cargarTablaModelos() {
                 return `
                 <tr>
                     <td class="text-secondary">${m.id}</td>
-                    <td class="fw-bold text-light">${m.nombre_visual}${candado}</td>
+                    <td class="fw-bold text-light">${m.nombre_visual}</td>
                     <td class="text-muted small"><code>${m.nombre_archivo}</code>${m.civitai_hash ? ` <span class="badge bg-dark border border-secondary text-info ms-1" title="Hash AutoV2 Civitai">#${m.civitai_hash}</span>` : ''}</td>
                     <td><span class="badge ${m.motor === 'ollama' ? 'bg-info text-dark' : 'bg-primary'}"><i class="bi bi-cpu-fill"></i> ${m.motor.toUpperCase()}</span></td>
                     
@@ -773,8 +745,8 @@ async function cargarTablaModelos() {
                         <!-- BOTONES DE ACCIÓN: Editar y Borrar -->
                         <div class="d-flex justify-content-center gap-1">
                             <button class="btn btn-sm btn-outline-info shadow-sm" onclick="editarModelo('${mDataSeguro}')" title="Editar"><i class="bi bi-pencil-fill"></i></button>
-                            <button class="btn btn-sm btn-outline-danger shadow-sm" onclick="borrarModeloBD(${m.id}, '${m.nombre_visual}')" title="${GartyLang.btn_eliminar || 'Eliminar'}"><i class="bi bi-trash3-fill"></i></button>
-                        </div>
+                            <button class="btn btn-sm btn-outline-danger shadow-sm" onclick="borrarModeloBD(${m.id}, '${String(m.nombre_visual || '').replace(/'/g, "\\'")}')" title="${GartyLang.btn_eliminar || 'Eliminar'}"><i class="bi bi-trash3-fill"></i></button>
+						</div>
                     </td>
                 </tr>
                 `;
@@ -1530,7 +1502,7 @@ window.abrirMonitorSistema = function() {
     const offcanvasEl = document.getElementById('monitorSistemaOffcanvas');
     if (!offcanvasEl) return;
     
-    const bsOffcanvas = new bootstrap.Offcanvas(offcanvasEl);
+    const bsOffcanvas = bootstrap.Offcanvas.getOrCreateInstance(offcanvasEl);
     bsOffcanvas.show();
     
     offcanvasEl.addEventListener('hidden.bs.offcanvas', detenerMonitorSistema, { once: true });
@@ -1834,6 +1806,7 @@ window.aplicarModeloYLoras = async function(targetModelName, lorasArray = [], on
             if (modelSel) {
                 modelSel.value = matchedModel.id;
                 syncLorasWithSelectedModel();
+                if (typeof window.actualizarUxHerramientasDiT === 'function') window.actualizarUxHerramientasDiT();
             }
         }
     }

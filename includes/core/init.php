@@ -52,18 +52,18 @@ if (defined('APP_MODE') && APP_MODE === 'local') {
         if ($user_local) {
             $_SESSION['user_id'] = $user_local['id'];
             $_SESSION['nick']    = $user_local['nick'];
-            $_SESSION['rol']     = ($user_local['rol'] === 'admin') ? 'admin' : 'pro';
+            $_SESSION['rol']     = ($user_local['rol'] === 'admin') ? 'admin' : 'usuario';
             $_SESSION['estado']  = 'activo';
         } else {
             $_SESSION['user_id'] = 0;
             $_SESSION['nick']    = 'Invitado';
-            $_SESSION['rol']     = 'pro';
+            $_SESSION['rol']     = 'usuario';
             $_SESSION['estado']  = 'activo';
         }
     } catch (Exception $e) {
         $_SESSION['user_id'] = 0;
         $_SESSION['nick']    = 'Invitado';
-        $_SESSION['rol']     = 'pro';
+        $_SESSION['rol']     = 'usuario';
         $_SESSION['estado']  = 'activo';
     }
 }
@@ -140,11 +140,9 @@ if (!function_exists('__')) {
 // ¡LA VACUNA CONTRA EL ERROR 502! Suelta la llave de la sesión una vez procesado el idioma
 session_write_close();
 
-// --- SISTEMA UNIFICADO DE ROLES (Distribución y SaaS) ---
-$user_rol = $_SESSION['rol'] ?? 'free'; 
+// --- SISTEMA UNIFICADO DE ROLES ---
+$user_rol = $_SESSION['rol'] ?? 'usuario';
 $is_admin = ($user_rol === 'admin');
-// Un usuario "Pro" es quien tiene la licencia 'pro', pero el 'admin' también hereda todos los derechos Pro
-$is_pro   = ($user_rol === 'pro' || $user_rol === 'admin');
 
 $mensajes_pendientes = [];
 

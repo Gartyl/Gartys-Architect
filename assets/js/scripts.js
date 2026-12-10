@@ -2,14 +2,14 @@
 // --- SCRIPTS.JS: CORE DE INTERACTIVIDAD PARA HISTORIAL Y GALERÍA ---
 // ==============================================================================
 
-// 1. Configuración del Tema Oscuro de SweetAlert2
-const SwalDark = Swal.mixin({
+// 1. Configuración del Tema Oscuro de SweetAlert2 (protegido ante modo offline)
+const SwalDark = (typeof Swal !== 'undefined') ? Swal.mixin({
     background: '#161b22',
     color: '#c9d1d9',
     confirmButtonColor: '#238636',
     cancelButtonColor: '#d33',
     customClass: { popup: 'border border-secondary shadow-lg rounded-4' }
-});
+}) : null;
 
 // Helper seguro para obtener textos traducidos con fallback en inglés/español
 function _lang(key, fallback = '') {
@@ -20,7 +20,7 @@ function _lang(key, fallback = '') {
 window.copyTextEx = function(id) {
     const el = document.getElementById(id);
     if (!el) return;
-    
+
     const text = el.innerText;
     const textArea = document.createElement("textarea");
     textArea.value = text;
@@ -28,11 +28,14 @@ window.copyTextEx = function(id) {
     textArea.select();
     document.execCommand('copy');
     document.body.removeChild(textArea);
-    
-    Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 1500 }).fire({
-        icon: 'success', 
-        title: _lang('avis_portap', 'Copiado al portapapeles')
-    });
+
+    if (SwalDark) {
+        SwalDark.fire({
+            toast: true, position: 'top-end', showConfirmButton: false, timer: 1500,
+            icon: 'success',
+            title: _lang('avis_portap', 'Copiado al portapapeles')
+        });
+    }
 };
 
 // 3. Gestión de Visibilidad Pública (Galería)
@@ -40,39 +43,57 @@ window.togglePublic = function(promptId, btn) {
     if (!promptId) return;
     const isActive = btn.classList.contains('active');
     const newState = isActive ? 0 : 1;
-    
+
     if (newState) btn.classList.add('active');
     else btn.classList.remove('active');
-    
+
     const fd = new FormData();
     fd.append('action', 'toggle_public');
     fd.append('prompt_id', promptId);
     fd.append('estado', newState);
-    
+
     fetch('procesar.php', { method: 'POST', body: fd })
-    .catch(() => alert(_lang('err_toggle_public', 'Error al cambiar estado público.')));
+    .then(r => { if (!r.ok) throw new Error(); })
+    .catch(() => {
+        btn.classList.toggle('active', isActive);
+        const errMsg = _lang('err_toggle_public', 'Error al cambiar estado público.');
+        if (SwalDark) {
+            SwalDark.fire({
+                toast: true, position: 'top-end', icon: 'error',
+                title: errMsg, showConfirmButton: false, timer: 2500
+            });
+        } else {
+            alert(errMsg);
+        }
+    });
 };
 
 // 4. Quitar de la Galería con Animación (Específico de vista Galería)
 window.quitarGaleria = async function(promptId, btn) {
-    const result = await SwalDark.fire({
-        title: _lang('swal_remove_gal_tit', '¿Retirar de la galería?'),
-        text: _lang('swal_remove_gal_txt', 'La imagen desaparecerá del escaparate público.'),
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonColor: '#d33',
-        cancelButtonColor: '#495057',
-        confirmButtonText: '<i class="bi bi-eye-slash-fill"></i> ' + _lang('btn_yes_hide', 'Sí, ocultar'),
-        cancelButtonText: _lang('btn_cancelar', 'Cancelar')
-    });
+    let confirmed = false;
+    if (SwalDark) {
+        const result = await SwalDark.fire({
+            title: _lang('swal_remove_gal_tit', '¿Retirar de la galería?'),
+            text: _lang('swal_remove_gal_txt', 'La imagen desaparecerá del escaparate público.'),
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#495057',
+            confirmButtonText: '<i class="bi bi-eye-slash-fill"></i> ' + _lang('btn_yes_hide', 'Sí, ocultar'),
+            cancelButtonText: _lang('btn_cancelar', 'Cancelar')
+        });
+        confirmed = result.isConfirmed;
+    } else {
+        confirmed = confirm(_lang('swal_remove_gal_tit', '¿Retirar de la galería?'));
+    }
 
-    if (!result.isConfirmed) return;
-    
+    if (!confirmed) return;
+
     const fd = new FormData();
     fd.append('action', 'toggle_public');
     fd.append('prompt_id', promptId);
     fd.append('estado', 0);
-    
+
     try {
         const res = await fetch('procesar.php', { method: 'POST', body: fd });
         const data = await res.json();
@@ -88,13 +109,20 @@ window.quitarGaleria = async function(promptId, btn) {
                 await window.sincronizarPaginaHistorial();
             }, 300);
 
-            SwalDark.fire({
-                toast: true, position: 'top-end', icon: 'success', 
-                title: _lang('swal_img_removed', 'Imagen retirada'), showConfirmButton: false, timer: 2000
-            });
+            if (SwalDark) {
+                SwalDark.fire({
+                    toast: true, position: 'top-end', icon: 'success',
+                    title: _lang('swal_img_removed', 'Imagen retirada'), showConfirmButton: false, timer: 2000
+                });
+            }
         }
-    } catch(e) {
-        SwalDark.fire({ icon: 'error', title: 'Error', text: _lang('err_hide_img', 'Error al ocultar la imagen.') });
+    } catch (e) {
+        const errMsg = _lang('err_hide_img', 'Error al ocultar la imagen.');
+        if (SwalDark) {
+            SwalDark.fire({ icon: 'error', title: 'Error', text: errMsg });
+        } else {
+            alert(errMsg);
+        }
     }
 };
 
@@ -103,7 +131,7 @@ window.toggleFavorito = function(promptId, btn) {
     if (!promptId) return;
     const isActive = btn.classList.contains('active');
     const newState = isActive ? 0 : 1;
-    
+
     if (newState) {
         btn.classList.add('active');
         btn.innerHTML = '<i class="bi bi-heart-fill"></i>';
@@ -111,34 +139,40 @@ window.toggleFavorito = function(promptId, btn) {
         btn.classList.remove('active');
         btn.innerHTML = '<i class="bi bi-heart"></i>';
     }
-    
+
     const fd = new FormData();
     fd.append('action', 'toggle_favorito');
     fd.append('prompt_id', promptId);
     fd.append('estado', newState);
-    
+
     fetch('procesar.php', { method: 'POST', body: fd }).catch(() => {});
 };
 
 // 6. Eliminación de Registros Individuales
 window.borrarRegistro = async function(id) {
-    const result = await SwalDark.fire({
-        title: _lang('avis_borrareg1', '¿Eliminar registro?'),
-        text: _lang('avis_borrareg2', 'Esta acción es irreversible.'),
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonColor: '#d33',
-        cancelButtonColor: '#495057',
-        confirmButtonText: '<i class="bi bi-trash"></i> ' + _lang('btn_siborrar', 'Sí, borrar'),
-        cancelButtonText: _lang('btn_cancelar', 'Cancelar')
-    });
+    let confirmed = false;
+    if (SwalDark) {
+        const result = await SwalDark.fire({
+            title: _lang('avis_borrareg1', '¿Eliminar registro?'),
+            text: _lang('avis_borrareg2', 'Esta acción es irreversible.'),
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#495057',
+            confirmButtonText: '<i class="bi bi-trash"></i> ' + _lang('btn_siborrar', 'Sí, borrar'),
+            cancelButtonText: _lang('btn_cancelar', 'Cancelar')
+        });
+        confirmed = result.isConfirmed;
+    } else {
+        confirmed = confirm(_lang('avis_borrareg1', '¿Eliminar registro?'));
+    }
 
-    if (result.isConfirmed) {
+    if (confirmed) {
         const row = document.getElementById(`prompt-row-${id}`);
         const fd = new FormData();
         fd.append('action', 'eliminar_prompt');
         fd.append('prompt_id', id);
-        
+
         try {
             const res = await fetch('procesar.php', { method: 'POST', body: fd });
             const data = await res.json();
@@ -159,27 +193,35 @@ window.borrarRegistro = async function(id) {
 
 // 7. Eliminación de Hilos / Lotes Completos
 window.borrarHilo = async function(ids, cardId) {
-    const result = await SwalDark.fire({
-        title: _lang('avis_borralot1', '¿Borrar lote?'),
-        text: _lang('avis_borralot2', 'Vas a eliminar') + ' ' + ids.length + ' ' + _lang('avis_borralot3', 'registros.'),
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonColor: '#d33',
-        cancelButtonColor: '#495057',
-        confirmButtonText: '<i class="bi bi-trash3-fill"></i> ' + _lang('btn_borralote', 'Borrar lote'),
-        cancelButtonText: _lang('btn_cancelar', 'Cancelar')
-    });
-
-    if (result.isConfirmed) {
-        const card = document.getElementById(cardId);
-        
-        SwalDark.fire({
-            title: _lang('avis_borrando', 'Borrando...'),
-            text: _lang('avis_borrantxt', 'Limpiando la base de datos.'),
-            allowOutsideClick: false,
-            didOpen: () => { Swal.showLoading(); }
+    let confirmed = false;
+    if (SwalDark) {
+        const result = await SwalDark.fire({
+            title: _lang('avis_borralot1', '¿Borrar lote?'),
+            text: _lang('avis_borralot2', 'Vas a eliminar') + ' ' + ids.length + ' ' + _lang('avis_borralot3', 'registros.'),
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#495057',
+            confirmButtonText: '<i class="bi bi-trash3-fill"></i> ' + _lang('btn_borralote', 'Borrar lote'),
+            cancelButtonText: _lang('btn_cancelar', 'Cancelar')
         });
-        
+        confirmed = result.isConfirmed;
+    } else {
+        confirmed = confirm(_lang('avis_borralot1', '¿Borrar lote?'));
+    }
+
+    if (confirmed) {
+        const card = document.getElementById(cardId);
+
+        if (SwalDark) {
+            SwalDark.fire({
+                title: _lang('avis_borrando', 'Borrando...'),
+                text: _lang('avis_borrantxt', 'Limpiando la base de datos.'),
+                allowOutsideClick: false,
+                didOpen: () => { Swal.showLoading(); }
+            });
+        }
+
         try {
             for (const id of ids) {
                 const fd = new FormData();
@@ -188,7 +230,7 @@ window.borrarHilo = async function(ids, cardId) {
                 await fetch('procesar.php', { method: 'POST', body: fd });
             }
         } finally {
-            Swal.close();
+            if (typeof Swal !== 'undefined') Swal.close();
         }
         if (card) {
             card.style.transition = 'all 0.25s ease';
@@ -204,8 +246,8 @@ window.borrarHilo = async function(ids, cardId) {
 
 // 7.5. Sincronización silenciosa de paginación (Universal: Historial y Galería)
 window.sincronizarPaginaHistorial = async function() {
-    const dynamicContainer = document.getElementById('historialDynamicContent') 
-                          || document.querySelector('.col-lg-12') 
+    const dynamicContainer = document.getElementById('historialDynamicContent')
+                          || document.querySelector('.col-lg-12')
                           || document.querySelector('.container.py-4');
     if (!dynamicContainer) return;
 
@@ -234,8 +276,8 @@ window.sincronizarPaginaHistorial = async function() {
         }
 
         // 2. Localizamos el contenedor equivalente en el HTML recién descargado
-        const nuevoContenedor = doc.getElementById('historialDynamicContent') 
-                             || doc.querySelector('.col-lg-12') 
+        const nuevoContenedor = doc.getElementById('historialDynamicContent')
+                             || doc.querySelector('.col-lg-12')
                              || doc.querySelector('.container.py-4');
         if (!nuevoContenedor) return;
 
@@ -276,8 +318,9 @@ window.sincronizarPaginaHistorial = async function() {
 
 // 8. Radar Asíncrono de Cola Global (Soporte Multi-Ticket)
 document.addEventListener('DOMContentLoaded', () => {
-	// Si estamos en index.php (donde ya está cargado motor.js con su propio radar y WebSocket), no duplicamos peticiones
+    // Si estamos en index.php (donde ya está cargado motor.js con su propio radar y WebSocket), no duplicamos peticiones
     if (document.getElementById('gpuDirectBtn') || typeof window.recolectarImagenGpu === 'function') return;
+
     const leerCola = () => {
         try {
             const raw = localStorage.getItem('garty_tarea_pendiente');
@@ -325,7 +368,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     } else if (data.status === 'completed') {
                         const quedan = quitarDeCola(tarea.prompt_id);
 
-                        // 1. Sonido de campana
+                        // 1. Sonido de campana (liberando el AudioContext al terminar)
                         try {
                             const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
                             const osc = audioCtx.createOscillator();
@@ -335,10 +378,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
                             gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
                             osc.start(audioCtx.currentTime); osc.stop(audioCtx.currentTime + 0.6);
+                            setTimeout(() => audioCtx.close().catch(() => {}), 700);
                         } catch (e) {}
 
                         // 2. Aviso visual SweetAlert
-                        if (typeof Swal !== 'undefined') {
+                        if (SwalDark) {
                             SwalDark.fire({
                                 toast: true, position: 'top-end', icon: 'success',
                                 title: _lang('swal_gpu_free', '¡GPU Libre!'),
@@ -363,8 +407,10 @@ document.addEventListener('DOMContentLoaded', () => {
                             document.title = _lang('tit_gpu_ready', '¡GPU LISTA!');
                         }
 
-                        // 4. Si estamos viendo historial.php, inyectamos la nueva tarjeta suavemente sin pulsar F5
-                        if (typeof window.sincronizarPaginaHistorial === 'function') {
+                        // 4. Si estamos viendo historial.php o galeria.php, inyectamos la nueva tarjeta suavemente sin pulsar F5
+                        const esVistaDinamica = document.getElementById('historialDynamicContent')
+                                             || document.querySelector('.masonry-item, .card-historial');
+                        if (esVistaDinamica && typeof window.sincronizarPaginaHistorial === 'function') {
                             await window.sincronizarPaginaHistorial();
                         }
                     }

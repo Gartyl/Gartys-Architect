@@ -499,16 +499,12 @@ async function abrirModalGaleria(page = 1) {
         }
         
         if (data.images && data.images.length > 0) {
-            const esProGal = typeof APP_ENV !== 'undefined' && (APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin');
-
             grid.innerHTML = data.images.map(img => {
                 const lowerPath = img.imagen_path.toLowerCase();
                 const isMp4Webm = lowerPath.endsWith('.mp4') || lowerPath.endsWith('.webm');
                 const isAudio = lowerPath.endsWith('.wav') || lowerPath.endsWith('.mp3') || lowerPath.endsWith('.flac') || lowerPath.endsWith('.ogg');
                 const isWebp = lowerPath.endsWith('.webp');
-                const mergeChk = esProGal
-                    ? `<input type="checkbox" class="form-check-input merge-checkbox position-absolute shadow" style="top: 5px; left: 5px; width: 22px; height: 22px; z-index: 20; cursor: pointer; border: 2px solid #0dcaf0;" value="${img.imagen_path}" onchange="if(typeof toggleVideoFusion === 'function') toggleVideoFusion(this.value, this.checked)">`
-                    : '';
+                const mergeChk = `<input type="checkbox" class="form-check-input merge-checkbox position-absolute shadow" style="top: 5px; left: 5px; width: 22px; height: 22px; z-index: 20; cursor: pointer; border: 2px solid #0dcaf0;" value="${img.imagen_path}" onchange="if(typeof toggleVideoFusion === 'function') toggleVideoFusion(this.value, this.checked)">`;
                 let mediaContent = '';
 
                 if (isMp4Webm) {
@@ -561,28 +557,23 @@ async function usarImagenDeGaleria(url) {
         const isAudio = lowerUrl.endsWith('.wav') || lowerUrl.endsWith('.mp3') || lowerUrl.endsWith('.flac') || lowerUrl.endsWith('.ogg');
         
         if (isAudio) {
-			const esProAud = typeof APP_ENV !== 'undefined' && (APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin');
-			 if (!esProAud) {
-				 SwalDark.fire({ icon: 'info', title: 'PRO', text: GartyLang.err_pro_audio || 'La integración de pistas de audio es exclusiva para usuarios PRO.' });
-				 return;
-			 }
             const response = await fetch(url);
             const blob = await response.blob();
             const reader = new FileReader();
             reader.onloadend = function() {
+                if (typeof currentAudioBase64 !== 'undefined') currentAudioBase64 = reader.result;
                 window.currentAudioBase64 = reader.result;
                 const filename = url.split('/').pop();
-                
+
                 const oldBadge = document.getElementById('audioBadge');
-                if(oldBadge) oldBadge.remove();
-                
+                if (oldBadge) oldBadge.remove();
+
                 const imgPreviewContainer = document.getElementById('imgPreviewContainer');
-                if(imgPreviewContainer) {
-                    // 🌟 FIX: Inserción segura para audio desde galería
+                if (imgPreviewContainer) {
                     imgPreviewContainer.insertAdjacentHTML('afterbegin', `
                     <div class="badge bg-success p-3 mt-2 mb-2 fs-6 w-100 text-start shadow-sm" id="audioBadge">
                         <i class="bi bi-music-note-beamed fs-4 me-2"></i> ${typeof GartyLang !== 'undefined' ? GartyLang.audio_ready || 'Audio Listo' : 'Audio Listo'}: ${filename} 
-                        <i class="bi bi-x-circle ms-auto float-end text-light" style="cursor:pointer;" onclick="if(typeof clearAudio === 'function') clearAudio()" title="Quitar"></i>
+                        <i class="bi bi-x-circle ms-auto float-end text-light" style="cursor:pointer;" onclick="if(typeof clearAudio === 'function') clearAudio()" title="${typeof GartyLang !== 'undefined' ? GartyLang.btn_quitar || 'Quitar' : 'Quitar'}"></i>
                     </div>`);
                     imgPreviewContainer.style.display = 'block';
                 }
@@ -661,11 +652,7 @@ async function cargarDatosImagen(imgId) {
         if (data && data.modelo) {
             let modeloFinal = String(data.modelo).toUpperCase().trim();
             if (!modeloFinal.startsWith('[')) modeloFinal = '[' + modeloFinal + ']';
-			const esProLoad = typeof APP_ENV !== 'undefined' && (APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin');
-			 if (!esProLoad && modeloFinal === '[VIDEO]') {
-				 SwalDark.fire({ icon: 'info', title: 'PRO', text: GartyLang.err_pro_video || 'El Estudio de Vídeo es exclusivo para usuarios PRO.' });
-				 return;
-			 }
+
             const selectorEl = document.getElementById('selector');
             if (selectorEl) selectorEl.value = modeloFinal;
 
@@ -1085,9 +1072,19 @@ document.addEventListener("DOMContentLoaded", function () {
 
 function showFeedback(btn) {
     const tooltip = bootstrap.Tooltip.getInstance(btn);
-    btn.setAttribute("data-bs-original-title", "¡Copiado!"); tooltip.show();
-    const originalIcon = btn.innerHTML; btn.innerHTML = '<i class="bi bi-check"></i>';
-    setTimeout(() => { tooltip.hide(); btn.setAttribute("data-bs-original-title", "Copiar"); btn.innerHTML = originalIcon; }, 1500);
+    if (tooltip) {
+        btn.setAttribute("data-bs-original-title", "¡Copiado!");
+        tooltip.show();
+    }
+    const originalIcon = btn.innerHTML;
+    btn.innerHTML = '<i class="bi bi-check"></i>';
+    setTimeout(() => {
+        if (tooltip) {
+            tooltip.hide();
+            btn.setAttribute("data-bs-original-title", "Copiar");
+        }
+        btn.innerHTML = originalIcon;
+    }, 1500);
 }
 
 function copyText(id, btn) {

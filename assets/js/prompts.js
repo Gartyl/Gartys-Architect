@@ -334,19 +334,13 @@ async function cargarTablaPrompts() {
                 'estilo_video': '🎬 ' + GartyLang.adm_pr_sty_vid
             };
 
-            const esProPrompts = typeof APP_ENV !== 'undefined' && Boolean(APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin');
-
             tbody.innerHTML = data.prompts.map(p => {
-                let candado = (!esProPrompts && ['seed_video', 'estilo_video'].includes(p.tipo))
-                              ? ` <span class="text-warning small fw-bold" title="${GartyLang.adm_lbl_pro_exc}">🔒 (Pro)</span>` 
-                              : '';
-                
                 let tipoVisual = etiquetasTipos[p.tipo] || p.tipo.toUpperCase();
 
                 return `
                 <tr>
                     <td class="text-secondary">${p.id}</td>
-                    <td class="fw-bold text-light text-wrap text-start" style="max-width: 350px;">${p.titulo}${candado}</td>
+                    <td class="fw-bold text-light text-wrap text-start" style="max-width: 350px;">${p.titulo}</td>
                     <td class="text-nowrap"><span class="badge bg-secondary text-light">${tipoVisual}</span></td>
                     <td><span class="badge border border-info text-info">${p.idioma.toUpperCase()}</span></td>
                     <td class="small text-muted text-nowrap">${p.parametros ? '⚙️ ' + GartyLang.lbl_yes : '-'}</td>
@@ -389,12 +383,6 @@ async function cargarTablaPrompts() {
 function cargarPromptEnFormulario(id) {
     const prompt = window.promptsDBSistema.find(p => p.id == id);
     if (!prompt) return;
-	
-	const esProPrompts = typeof APP_ENV !== 'undefined' && Boolean(APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin');
-    if (!esProPrompts && ['seed_video', 'estilo_video'].includes(prompt.tipo)) {
-        SwalDark.fire({ icon: 'info', title: 'PRO', text: GartyLang.err_pro_video || 'Los prompts del Estudio de Vídeo son exclusivos para usuarios PRO.' });
-        return;
-    }
 
     idPromptEditando = id;
 
@@ -603,7 +591,7 @@ async function cambiarEstadoPrompt(id, estado) {
 let todosLosEmbeddings = {};
 
 async function abrirModalEmbeddings() {
-    const modal = new bootstrap.Modal(document.getElementById('modalEmbeddings'));
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEmbeddings'));
     modal.show();
     
     // Solo cargamos del servidor la primera vez, luego usamos la memoria
@@ -656,7 +644,7 @@ function renderizarEmbeddings(listaAgrupada) {
                 </h6>
                 <div class="d-flex flex-wrap gap-2">
                     ${archivos.map(e => `
-                        <button class="btn btn-sm btn-outline-danger rounded-pill shadow-sm" onclick="insertarEmbedding('${e}')">
+                        <button type="button" class="btn btn-sm btn-outline-danger rounded-pill shadow-sm" onclick="insertarEmbedding('${_escAttrWc(e)}')">
                             <i class="bi bi-gem"></i> ${e}
                         </button>
                     `).join('')}

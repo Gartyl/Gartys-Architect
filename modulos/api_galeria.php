@@ -143,10 +143,6 @@ if ($action === 'get_single_image_data') {
 }
 
 if ($action === 'concatenar_videos') {
-	if (empty($is_pro)) {
-        echo json_encode(['error' => __('err_pro_video') ?? 'El Estudio de Vídeo es exclusivo para usuarios PRO.']);
-        exit();
-    }
     $videos_json = $_POST['videos_array'] ?? '[]';
     $audio_data = $_POST['audio_data'] ?? null;
     $tramos = json_decode($videos_json, true);
@@ -174,17 +170,13 @@ if ($action === 'concatenar_videos') {
         }
     }
 
-    $nombre_final = 'byGarty_LTX_Epic_' . time() . '.mp4';
-    $ruta_final = __DIR__ . '/../galeria/' . $nombre_final;
-	//$vf_scale = "scale={$lienzo_w}:{$lienzo_h}:force_original_aspect_ratio=decrease,pad={$lienzo_w}:{$lienzo_h}:(ow-iw)/2:(oh-ih)/2,fps=24";
-	
-	// NUEVO: Recibimos los FPS reales (por defecto 16 si no llega nada)
+    // Recibimos los FPS reales (por defecto 16 si no llega nada)
     $video_fps = isset($_POST['video_fps']) ? intval($_POST['video_fps']) : 16;
     if ($video_fps <= 0) $video_fps = 16;
 
     $nombre_final = 'byGarty_LTX_Epic_' . time() . '.mp4';
     $ruta_final = __DIR__ . '/../galeria/' . $nombre_final;
-    
+
     // Inyectamos la variable $video_fps en lugar del 24 estático
     $vf_scale = "scale={$lienzo_w}:{$lienzo_h}:force_original_aspect_ratio=decrease,pad={$lienzo_w}:{$lienzo_h}:(ow-iw)/2:(oh-ih)/2,fps={$video_fps}";
 
@@ -248,10 +240,6 @@ if ($action === 'concatenar_videos') {
 }
 
 if ($action === 'subir_video_externo') {
-	if (empty($is_pro)) {
-        echo json_encode(['error' => __('err_pro_video') ?? 'El Estudio de Vídeo es exclusivo para usuarios PRO.']);
-        exit();
-    }
     if (isset($_FILES['video_file'])) {
         $ext = strtolower(pathinfo($_FILES['video_file']['name'], PATHINFO_EXTENSION));
         if (in_array($ext, ['mp4', 'webm'])) {

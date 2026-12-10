@@ -6,13 +6,7 @@ if (!defined('ABSPATH') && !isset($_SESSION['user_id'])) {
     exit(__('err_access_denied') ?? 'Acceso denegado');
 }
 
-// Validación estricta de seguridad: Solo Pro o Admin pueden usar este módulo
-if ($user_rol !== 'pro' && !$is_admin) {
-    echo json_encode(['error' => __('err_pro_only') ?? 'Módulo exclusivo para usuarios Pro.']);
-    exit();
-}
-
-$comfy_server = $config['comfy_url'] ?? 'http://127.0.0.1:8188';
+$comfy_server = defined('COMFY_URL') ? COMFY_URL : ($config['comfy_url'] ?? 'http://127.0.0.1:8188');
 
 switch ($action) {
     
@@ -393,10 +387,10 @@ case 'generar_audio':
 			// Forzamos a FFmpeg a reindexar los metadatos para que Decord los lea sin errores
 			if (file_exists($raw_tmp)) {
 				shell_exec("ffmpeg -y -i " . escapeshellarg($raw_tmp) . " -c:v libx264 -pix_fmt yuv420p -an " . escapeshellarg($tmp_vid));
-				@unlink($raw_tmp);
-				if (!file_exists($tmp_vid)) {
-					// Si FFmpeg no está disponible en el entorno, usamos el crudo como fallback
-					rename($raw_tmp, $tmp_vid);
+				if (file_exists($tmp_vid) && filesize($tmp_vid) > 0) {
+					@unlink($raw_tmp);
+				} else {
+					@rename($raw_tmp, $tmp_vid);
 				}
 			}
 
@@ -613,8 +607,6 @@ case 'generar_audio':
             ]);
             
             $historial_id = $pdo->lastInsertId();
-			
-			$historial_id = $pdo->lastInsertId();
             if (function_exists('guardarEmbeddingHistorial') && $historial_id > 0) {
                 guardarEmbeddingHistorial($historial_id, $pdo);
             }

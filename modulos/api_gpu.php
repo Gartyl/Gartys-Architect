@@ -877,98 +877,6 @@ function inyectarNodosRembg(&$workflow, $input_img_ref, $cfg, $es_video = false,
 
 if ($action === 'generar_imagen') {
 
-    // ====================================================================
-    // --- FILTROS DE SEGURIDAD FREEMIUM (REPARTO FREE vs. PRO) ---
-    // ====================================================================
-    if (!$is_pro) {
-        $selector_solicitado = trim($_POST['selector'] ?? '[SDXL]');
-
-        // 1. Bloqueo de Estudio de Vídeo y tramos encadenados
-        if ($selector_solicitado === '[VIDEO]' || !empty($_POST['previous_video']) || !empty($_POST['is_tramo'])) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_video') ?? 'El Estudio de Vídeo es exclusivo para usuarios PRO.']);
-            exit;
-        }
-
-        // 2. Bloqueo de ReActor (Face Swap y Modo Puro)
-        if ((isset($_POST['reactor_enabled']) && $_POST['reactor_enabled'] === 'true') ||
-            filter_var($_POST['pure_faceswap'] ?? 'false', FILTER_VALIDATE_BOOLEAN)) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_reactor')]);
-            exit;
-        }
-
-        // 3. Bloqueo de IP-Adapter / Flux Redux
-        if (isset($_POST['ipadapter_enabled']) && $_POST['ipadapter_enabled'] === 'true') {
-            echo json_encode(['success' => false, 'error' => __('err_pro_ipadapter')]);
-            exit;
-        }
-
-        // 4. Bloqueo de Upscalers Neurales PRO (SeedVR2 y AuraSR; Upscale Clásico ESRGAN/Tiled sí es Free)
-        if (filter_var($_POST['aurasr_enabled'] ?? 'false', FILTER_VALIDATE_BOOLEAN) ||
-            filter_var($_POST['seedvr2_enabled'] ?? 'false', FILTER_VALIDATE_BOOLEAN)) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_upscale_neural') ?? 'SeedVR2 y AuraSR GigaGAN son exclusivos para usuarios PRO.']);
-            exit;
-        }
-
-        // 5. Bloqueo de DDColor (Coloreado Neural)
-        if ((isset($_POST['ddcolor_enabled']) && in_array($_POST['ddcolor_enabled'], ['1', 'true', 'on'], true)) ||
-            filter_var($_POST['pure_ddcolor'] ?? 'false', FILTER_VALIDATE_BOOLEAN)) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_ddcolor') ?? 'El coloreado neural es exclusivo para usuarios PRO.']);
-            exit;
-        }
-
-        // 6. Bloqueo de IC-Light (Iluminación Neural)
-        if (isset($_POST['iclight_enabled']) && in_array($_POST['iclight_enabled'], ['1', 'true', 'on'], true)) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_iclight') ?? 'La iluminación neural (IC-Light) es exclusiva para usuarios PRO.']);
-            exit;
-        }
-
-        // 7. Bloqueo de Eliminar Fondo (Rembg)
-        if (filter_var($_POST['remove_background'] ?? 'false', FILTER_VALIDATE_BOOLEAN) ||
-            filter_var($_POST['pure_rembg'] ?? 'false', FILTER_VALIDATE_BOOLEAN)) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_rembg') ?? 'La herramienta para eliminar el fondo es exclusiva para usuarios PRO.']);
-            exit;
-        }
-
-        // 8. Bloqueo de Borrado Mágico (LaMa)
-        if (filter_var($_POST['lama_enabled'] ?? 'false', FILTER_VALIDATE_BOOLEAN)) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_lama') ?? 'El Borrado Mágico (LaMa) es exclusivo para usuarios PRO.']);
-            exit;
-        }
-
-        // 9. Bloqueo de Audio Pro, Standalone, Pistas de audio y Wav2Lip
-        if (!empty($_POST['audio_params']) ||
-            (isset($_POST['standalone']) && $_POST['standalone'] === '1') ||
-            ($_POST['enable_audio_pro'] ?? '') === 'true' ||
-            ($_POST['audio_enabled'] ?? '') === 'true' ||
-            !empty($_POST['audio_data']) ||
-            filter_var($_POST['wav2lip'] ?? 'false', FILTER_VALIDATE_BOOLEAN) ||
-            strpos(strtoupper($selector_solicitado), '[AUDIO') !== false) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_audio') ?? 'La generación de Audio avanzado y Clonación de Voz es exclusiva para usuarios PRO.']);
-            exit;
-        }
-
-        // 10. Bloqueo de Benchmark
-        if (filter_var($_POST['is_benchmark'] ?? 'false', FILTER_VALIDATE_BOOLEAN)) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_benchmark') ?? 'El modo Benchmark es exclusivo para usuarios PRO.']);
-            exit;
-        }
-
-        // 11. Límite de Bandeja Multicarga en Free (máximo 2 referencias simultáneas; hasta 9 en Pro)
-        $total_refs_free = !empty($_POST['init_image']) ? 1 : 0;
-        if (isset($_POST['has_tray_images']) && $_POST['has_tray_images'] === 'true') {
-            for ($i = 1; $i <= 9; $i++) {
-                if (!empty($_POST["tray_image_$i"])) {
-                    $total_refs_free++;
-                }
-            }
-        }
-        if ($total_refs_free > 2) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_multitray_limit') ?? 'La versión gratuita admite hasta 2 imágenes de referencia simultáneas. Actualiza a PRO para usar hasta 9.']);
-            exit;
-        }
-    }
-    // ====================================================================
-    
     // Variables Post
     $selector = trim($_POST['selector'] ?? '[SDXL]'); 
     $posPrompt = $_POST['prompt'] ?? "";
@@ -1234,29 +1142,7 @@ if ($action === 'generar_imagen') {
     // Reasignamos las variables para que el resto del código no se entere del cambio
     $model_path = $info_modelo['nombre_archivo'];
 	
-	// 🛡️ ESCUDO FREEMIUM POST-RESOLUCIÓN (SeedVR2 y modelos de Vídeo bloqueados por nombre/categoría real)
-    if (!$is_pro) {
-        $mod_low_sec = strtolower($model_path);
-        $cat_db_sec  = strtolower($info_modelo['categoria'] ?? '');
-        $es_sv2_sec  = (strpos($mod_low_sec, 'seedvr2') !== false);
-        $es_mm_img   = (strpos($mod_low_sec, 'minimax') !== false && strpos($mod_low_sec, 'image') !== false);
-        $es_vid_sec  = ($cat_db_sec === 'video' && !$es_mm_img)
-                    || strpos($mod_low_sec, 'ltx') !== false
-                    || strpos($mod_low_sec, 'wan') !== false
-                    || strpos($mod_low_sec, 'cogvideo') !== false
-                    || (strpos($mod_low_sec, 'hunyuan') !== false && strpos($mod_low_sec, 'video') !== false);
-
-        if ($es_sv2_sec) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_upscale_neural') ?? 'SeedVR2 es exclusivo para usuarios PRO.']);
-            exit;
-        }
-        if ($es_vid_sec) {
-            echo json_encode(['success' => false, 'error' => __('err_pro_video') ?? 'El Estudio de Vídeo es exclusivo para usuarios PRO.']);
-            exit;
-        }
-    }
-    
-    // 👇 UNBUNDLED Y EXTRACCIÓN DE PARÁMETROS JSON 👇
+	// 👇 UNBUNDLED Y EXTRACCIÓN DE PARÁMETROS JSON 👇
     $es_unbundled_db = isset($info_modelo['es_unbundled']) && $info_modelo['es_unbundled'] == 1;
     
     $vae_requerido = $info_modelo['vae_requerido'] ?? null;
@@ -1503,14 +1389,18 @@ if ($action === 'generar_imagen') {
     $reactor_lut_strength = isset($_POST['reactor_lut_strength']) ? floatval($_POST['reactor_lut_strength']) : 0.50;
     $reactor_grain = isset($_POST['reactor_grain']) ? floatval($_POST['reactor_grain']) : 0.00;
 
-    // --- IP-ADAPTER ---
+    // --- IP-ADAPTER & FLUX REDUX ---
     $ipadapter_enabled = $_POST['ipadapter_enabled'] ?? 'false';
     $ipadapter_image_base64 = $_POST['ipadapter_image'] ?? null;
-    $ipa_model = $_POST['ipa_model'] ?? "ip-adapter-plus_sdxl_vit-h.safetensors";
+    $ipa_model = trim((string)($_POST['ipa_model'] ?? ''));
+    $ipa_clip_vision = trim((string)($_POST['ipa_clip_vision'] ?? ''));
+    $ipa_style_model = trim((string)($_POST['ipa_style_model'] ?? ''));
+    $ipa_redux_strength_type = in_array($_POST['ipa_redux_strength_type'] ?? 'multiply', ['multiply', 'attn_bias'], true)
+        ? $_POST['ipa_redux_strength_type']
+        : 'multiply';
     $ipa_weight_type = $_POST['ipa_weight_type'] ?? "linear";
-    $ipa_noise = isset($_POST['ipa_noise']) ? floatval($_POST['ipa_noise']) : 0.0;
-    // CORREGIDO: Renombrado a $ipa_weight para que coincida con el array inferior
-    $ipa_weight = isset($_POST['ipa_weight']) ? floatval($_POST['ipa_weight']) : 0.8; 
+    $ipa_noise = isset($_POST['ipa_noise']) ? max(0.0, min(1.0, floatval($_POST['ipa_noise']))) : 0.0;
+    $ipa_weight = isset($_POST['ipa_weight']) ? floatval($_POST['ipa_weight']) : 0.8;
     $ipa_start = isset($_POST['ipa_start']) ? floatval($_POST['ipa_start']) : 0.0;
     $ipa_end = isset($_POST['ipa_end']) ? floatval($_POST['ipa_end']) : 1.0;
 
@@ -1519,10 +1409,10 @@ if ($action === 'generar_imagen') {
     $controlnet_image_base64 = $_POST['controlnet_image'] ?? null;
     $controlnet_model = $_POST['controlnet_model'] ?? '';
     $controlnet_preprocessor = $_POST['controlnet_preprocessor'] ?? 'none';
+    $controlnet_union_type = trim((string)($_POST['cn_union_type'] ?? 'auto'));
     $controlnet_weight = floatval($_POST['controlnet_weight'] ?? 1.0);
     $controlnet_start = isset($_POST['controlnet_start']) ? floatval($_POST['controlnet_start']) : 0.0;
     $controlnet_end = isset($_POST['controlnet_end']) ? floatval($_POST['controlnet_end']) : 1.0;
-    $controlnet_mode = $_POST['controlnet_mode'] ?? 'Balanced';
 
     // --- ADETAILER ---
     $use_adetailer = isset($_POST['adetailer']) && $_POST['adetailer'] === 'on';
@@ -1644,9 +1534,9 @@ if ($action === 'generar_imagen') {
     }
     
     // Restricciones Especiales para Avanzado / Pro (Filtro de Carpetas Privadas)
-    if ($is_pro && !$is_admin) {
+    if (!$is_admin) {	
         if (preg_match('/_C[\/\\\\]/i', $model_path)) { 
-            echo json_encode(['error' => __('err_pro_private_folder')]);
+            echo json_encode(['error' => __('err_unauthorized') ?? 'Acceso denegado.']);
             exit();
         }
         foreach ($lora_names as $k => $lname) {
@@ -3388,7 +3278,11 @@ if ($action === 'generar_imagen') {
 	// ==============================================================================
     // --- NUEVO: TUBERÍA EXCLUSIVA BORRADO MÁGICO (LaMa Remover - Faxuan Cai) ---
     // ==============================================================================
-    if ($lama_enabled && !empty($_POST['init_image']) && !empty($_POST['mask_data'])) {
+    if ($lama_enabled) {
+        if (empty($_POST['init_image']) || empty($_POST['mask_data'])) {
+            echo json_encode(['error' => __('err_lama_no_mask') ?? 'Pinta con el pincel sobre la imagen la zona que quieres borrar con LaMa.']);
+            exit();
+        }
         
         // 0.1 SUBIR IMAGEN BASE A LA API DE COMFYUI
         $tmp_img = sys_get_temp_dir() . '/lama_init_' . uniqid() . '.png';
@@ -4097,25 +3991,43 @@ if ($action === 'generar_imagen') {
     }
     
     // ==============================================================================
-    // --- FASE 5: CONTROLNET STUDIO ---
+    // --- FASE 5: CONTROLNET STUDIO (SD1.5 / SDXL / FLUX / SD3.5 / Z-IMAGE / QWEN) ---
     // ==============================================================================
+    $temp_mod_lower = strtolower($model_path);
+    $es_flux2_local = !$is_flux3 && (strpos($temp_mod_lower, 'flux2') !== false || strpos($temp_mod_lower, 'klein') !== false || strpos($temp_mod_lower, 'kontext') !== false);
+    $is_ideogram_local = (strpos($temp_mod_lower, 'ideogram') !== false);
+
     if ($controlnet_enabled === 'true' && !empty($controlnet_image_base64) && !empty($controlnet_model)) {
+        // Escudo para arquitecturas con grafo cerrado o edición contextual incompatible
+        if ($is_minimax || $is_ideogram_local || $is_fibo2 || $es_flux2_local || $is_flux3 || ($is_krea2 && $comfy_image_filename !== "none")) {
+            echo json_encode(['error' => __('err_cn_incompatible_arch') ?? 'ControlNet no es compatible con este modelo o modo de edición contextual. Desactiva ControlNet para renderizar.']);
+            exit();
+        }
+
         $tmp_cn = sys_get_temp_dir() . '/cn_' . uniqid() . '.png';
         file_put_contents($tmp_cn, base64_decode($controlnet_image_base64));
         $cfile_cn = function_exists('curl_file_create') ? curl_file_create($tmp_cn, 'image/png', 'cn_ref.png') : '@' . realpath($tmp_cn);
-        
+
         $ch_cn = curl_init(COMFY_URL . '/upload/image');
-        curl_setopt($ch_cn, CURLOPT_POST, true); curl_setopt($ch_cn, CURLOPT_POSTFIELDS, ['image' => $cfile_cn]); curl_setopt($ch_cn, CURLOPT_RETURNTRANSFER, true);
-        $res_cn = json_decode(curl_exec($ch_cn), true); @unlink($tmp_cn);
+        curl_setopt($ch_cn, CURLOPT_POST, true);
+        curl_setopt($ch_cn, CURLOPT_POSTFIELDS, ['image' => $cfile_cn]);
+        curl_setopt($ch_cn, CURLOPT_RETURNTRANSFER, true);
+        $res_cn = json_decode(curl_exec($ch_cn), true);
+        curl_close($ch_cn);
+        @unlink($tmp_cn);
 
         if (isset($res_cn['name'])) {
             $workflow["300"] = ["inputs" => ["image" => $res_cn['name'], "upload" => "image"], "class_type" => "LoadImage"];
             $final_cn_image_node = ["300", 0];
+            $prep_res = min(1024, max(512, max($width, $height)));
 
-            if (isset($is_zimage) && $is_zimage) {
+            $usa_diffsynth_cn = (!empty($is_zimage))
+                || (!empty($is_qwen) && (stripos($controlnet_model, 'diffsynth') !== false || stripos($controlnet_model, 'qwen') !== false));
+
+            if ($usa_diffsynth_cn) {
                 $workflow["300_scale"] = [
                     "inputs" => [
-                        "upscale_method" => "lanczos", 
+                        "upscale_method" => "lanczos",
                         "width" => $width,
                         "height" => $height,
                         "crop" => "center",
@@ -4123,40 +4035,37 @@ if ($action === 'generar_imagen') {
                     ],
                     "class_type" => "ImageScale"
                 ];
-                $final_cn_image_node = ["300_scale", 0]; 
+                $final_cn_image_node = ["300_scale", 0];
             }
 
             if ($controlnet_preprocessor !== 'none') {
-                $inputs_preprocesador = ["image" => $final_cn_image_node];
-                
-                if (strpos(strtolower($controlnet_preprocessor), 'lineart') !== false) {
+                $inputs_preprocesador = [
+                    "image" => $final_cn_image_node,
+                    "resolution" => $prep_res
+                ];
+                $prep_low = strtolower($controlnet_preprocessor);
+
+                if (strpos($prep_low, 'canny') !== false) {
+                    $inputs_preprocesador["low_threshold"] = 100;
+                    $inputs_preprocesador["high_threshold"] = 200;
+                } elseif (strpos($prep_low, 'lineart') !== false) {
                     $inputs_preprocesador["coarse"] = "disable";
-                    $inputs_preprocesador["resolution"] = 512; 
-                } 
-               // 👇 NUEVO BLOQUE DW POSE (DINÁMICO) 👇
-                elseif (strpos(strtolower($controlnet_preprocessor), 'dwpose') !== false || strpos(strtolower($controlnet_preprocessor), 'dw preprocessor') !== false) {
-                    // Forzamos el nombre exacto de la clase del nodo
-                    $controlnet_preprocessor = "DWPreprocessor"; 
-                    
-                    // Capturamos el estado de los switches del panel web (por defecto enable por seguridad)
+                } elseif (strpos($prep_low, 'dwpose') !== false || strpos($prep_low, 'dw preprocessor') !== false) {
+                    $controlnet_preprocessor = "DWPreprocessor";
                     $inputs_preprocesador["detect_body"] = ($_POST['dw_body'] ?? 'true') === 'true' ? "enable" : "disable";
                     $inputs_preprocesador["detect_face"] = ($_POST['dw_face'] ?? 'true') === 'true' ? "enable" : "disable";
                     $inputs_preprocesador["detect_hand"] = ($_POST['dw_hand'] ?? 'true') === 'true' ? "enable" : "disable";
-                    
-                    $inputs_preprocesador["resolution"] = 512;
                     $inputs_preprocesador["bbox_detector"] = "yolox_l.onnx";
-                    $inputs_preprocesador["pose_estimator"] = "dw-ll_ucoco_384.onnx"; 
+                    $inputs_preprocesador["pose_estimator"] = "dw-ll_ucoco_384.onnx";
                 }
-                // 👆 FIN BLOQUE DW POSE 👆
 
                 $workflow["301"] = ["inputs" => $inputs_preprocesador, "class_type" => $controlnet_preprocessor];
-                $final_cn_image_node = ["301", 0]; 
+                $final_cn_image_node = ["301", 0];
             }
 
-            // --- REPARACIÓN DE ENRUTAMIENTO CONTROLNET ---
-            if (isset($is_zimage) && $is_zimage) {
+            if ($usa_diffsynth_cn) {
                 $workflow["302"] = [
-                    "inputs" => ["name" => $controlnet_model], 
+                    "inputs" => ["name" => $controlnet_model],
                     "class_type" => "ModelPatchLoader"
                 ];
                 $workflow["303"] = [
@@ -4164,26 +4073,54 @@ if ($action === 'generar_imagen') {
                         "model" => [$current_model_node, 0],
                         "model_patch" => ["302", 0],
                         "vae" => [$base_vae_node, $base_vae_index],
-                        "image" => $final_cn_image_node,        
+                        "image" => $final_cn_image_node,
                         "strength" => $controlnet_weight
                     ],
                     "class_type" => "QwenImageDiffsynthControlnet"
                 ];
-                $current_model_node = "303"; 
-
+                $current_model_node = "303";
             } else {
-                // 🏛️ FLUJO UNIVERSAL TRADICIONAL Y DiT (SD1.5 / SDXL / Flux / Chroma / Krea-2)
-                // Usamos el nodo nativo ControlNetApplyAdvanced reconocido por todo ComfyUI
                 $workflow["302"] = ["inputs" => ["control_net_name" => $controlnet_model], "class_type" => "ControlNetLoader"];
+                $cn_ref = ["302", 0];
+
+                // Soporte automático para modelos ControlNet Union (SDXL / Flux)
+                $es_cn_union = (stripos($controlnet_model, 'union') !== false)
+                    || ($controlnet_union_type !== '' && $controlnet_union_type !== 'auto');
+
+                if ($es_cn_union) {
+                    $union_final = $controlnet_union_type;
+                    if ($union_final === '' || $union_final === 'auto') {
+                        $p_low = strtolower($controlnet_preprocessor);
+                        if (strpos($p_low, 'canny') !== false || strpos($p_low, 'lineart') !== false) {
+                            $union_final = 'canny/lineart/anime_lineart/mlsd';
+                        } elseif (strpos($p_low, 'depth') !== false) {
+                            $union_final = 'depth';
+                        } elseif (strpos($p_low, 'dw') !== false || strpos($p_low, 'pose') !== false) {
+                            $union_final = 'openpose';
+                        } else {
+                            $union_final = 'auto';
+                        }
+                    }
+                    $workflow["302_union"] = [
+                        "inputs" => [
+                            "control_net" => ["302", 0],
+                            "type" => $union_final
+                        ],
+                        "class_type" => "SetUnionControlNetType"
+                    ];
+                    $cn_ref = ["302_union", 0];
+                }
+
                 $workflow["303"] = [
                     "inputs" => [
                         "positive" => $current_positive,
                         "negative" => $current_negative,
-                        "control_net" => ["302", 0], 
-                        "image" => $final_cn_image_node, 
+                        "control_net" => $cn_ref,
+                        "image" => $final_cn_image_node,
                         "strength" => $controlnet_weight,
                         "start_percent" => $controlnet_start,
-                        "end_percent" => $controlnet_end
+                        "end_percent" => $controlnet_end,
+                        "vae" => [$base_vae_node, $base_vae_index]
                     ],
                     "class_type" => "ControlNetApplyAdvanced"
                 ];
@@ -4197,48 +4134,38 @@ if ($action === 'generar_imagen') {
     // --- FASE 6: IP-ADAPTER AVANZADO Y FLUX REDUX (MULTI-IMAGE BATCH) ---
     // ==============================================================================
     $ipadapter_images = $_POST['ipadapter_images'] ?? [];
-    
+
     if ($ipadapter_enabled === 'true' && !empty($ipadapter_images)) {
-        
-        // 0. ADELANTAMOS LA DETECCIÓN DE FLUX 2 PARA QUE EL ESCUDO NO ESTÉ CIEGO
-        $temp_mod_lower = strtolower($model_path);
-        $es_flux2_local = (strpos($temp_mod_lower, 'flux2') !== false || strpos($temp_mod_lower, 'klein') !== false || strpos($temp_mod_lower, 'kontext') !== false);
-
-        // 1. ESCUDO 1: Qwen, Krea-2 y Fibo 2.0 (Son VLMs Nativos)
-        if ((isset($is_qwen) && $is_qwen) || (isset($is_krea2) && $is_krea2) || (isset($is_fibo2) && $is_fibo2)) {
-            echo json_encode(['error' => __('err_ipa_vlm') ?? 'IP-Adapter no es compatible con modelos VLM (Qwen/Krea-2). Usa la bandeja de multicarga normal.']);
+        if ((isset($is_qwen) && $is_qwen) || (isset($is_krea2) && $is_krea2) || (isset($is_fibo2) && $is_fibo2) || (isset($is_minimax) && $is_minimax)) {
+            echo json_encode(['error' => __('err_ipa_vlm') ?? 'Este modelo utiliza su propia referencia multimodal nativa. Apaga IP-Adapter y usa la Bandeja Multicarga.']);
             exit();
         }
 
-        // 2. ESCUDO 2: Flux Kontext (Klein) y Flux 3
-        $temp_mod_lower = strtolower($model_path);
-        if ($is_flux3 || strpos($temp_mod_lower, 'klein') !== false || strpos($temp_mod_lower, 'kontext') !== false) {
-            echo json_encode(['error' => __('err_ipa_flux_kontext') ?? 'Flux 3 / Klein utiliza su propio sistema multicarga nativo. Apaga IP-Adapter y sube las fotos a la bandeja multicarga.']);
+        if ($is_flux3 || $es_flux2_local) {
+            echo json_encode(['error' => __('err_ipa_flux_kontext') ?? 'Flux 2 Klein / Flux 3 utiliza su propio sistema multicarga nativo. Apaga IP-Adapter y sube las fotos a la Bandeja Multicarga.']);
             exit();
         }
 
-        // 3. ESCUDO 3: Z-Image y otros DiTs Next-Gen Incompatibles
-        // No soportan las matrices del IP-Adapter clásico ni los pesos visuales de Flux Redux
-        $is_ideogram = (strpos($temp_mod_lower, 'ideogram') !== false);
-        if ((isset($is_zimage) && $is_zimage) || (isset($is_sd35) && $is_sd35) || (isset($is_hunyuan) && $is_hunyuan) || (isset($is_hidream) && $is_hidream) || (isset($is_anima) && $is_anima) || (isset($is_moss) && $is_moss) || $is_ideogram) {
-            echo json_encode(['error' => __('err_ipa_incompatible_dit') ?? 'La herramienta IP-Adapter / Referencia de Estilo no es compatible con la arquitectura de este modelo. Por favor, desactívala en el panel para poder renderizar.']);
+        if ((isset($is_zimage) && $is_zimage) || (isset($is_sd35) && $is_sd35) || (isset($is_hunyuan) && $is_hunyuan) || (isset($is_hidream) && $is_hidream) || (isset($is_anima) && $is_anima) || (isset($is_moss) && $is_moss) || $is_ideogram_local) {
+            echo json_encode(['error' => __('err_ipa_incompatible_dit') ?? 'La herramienta IP-Adapter / Referencia de Estilo no es compatible con la arquitectura de este modelo. Desactívala en el panel para renderizar.']);
             exit();
         }
 
         $ipa_uploaded_names = [];
         foreach ($ipadapter_images as $idx => $b64) {
-            if ($idx >= 4) break; // Máximo 4 imágenes por límite de batch
-            
+            if ($idx >= 4) break;
+
             $tmp_ipa = sys_get_temp_dir() . '/ipa_' . uniqid() . "_{$idx}.png";
             file_put_contents($tmp_ipa, base64_decode($b64));
-            
+
             $cfile_ipa = function_exists('curl_file_create') ? curl_file_create($tmp_ipa, 'image/png', "ipa_ref_{$idx}.png") : '@' . realpath($tmp_ipa);
-            
+
             $ch_ipa = curl_init(COMFY_URL . '/upload/image');
-            curl_setopt($ch_ipa, CURLOPT_POST, true); 
-            curl_setopt($ch_ipa, CURLOPT_POSTFIELDS, ['image' => $cfile_ipa]); 
+            curl_setopt($ch_ipa, CURLOPT_POST, true);
+            curl_setopt($ch_ipa, CURLOPT_POSTFIELDS, ['image' => $cfile_ipa]);
             curl_setopt($ch_ipa, CURLOPT_RETURNTRANSFER, true);
-            $res_ipa = json_decode(curl_exec($ch_ipa), true); 
+            $res_ipa = json_decode(curl_exec($ch_ipa), true);
+            curl_close($ch_ipa);
             @unlink($tmp_ipa);
 
             if (isset($res_ipa['name'])) {
@@ -4247,16 +4174,14 @@ if ($action === 'generar_imagen') {
         }
 
         if (!empty($ipa_uploaded_names)) {
-            
-            // Empaquetador Universal (ImageBatch) para todos los modelos compatibles
             $last_image_node = null;
             foreach ($ipa_uploaded_names as $idx => $name) {
                 $node_id = "200_" . $idx;
                 $workflow[$node_id] = [
-                    "inputs" => ["image" => $name, "upload" => "image"], 
+                    "inputs" => ["image" => $name, "upload" => "image"],
                     "class_type" => "LoadImage"
                 ];
-                
+
                 if ($idx === 0) {
                     $last_image_node = [$node_id, 0];
                 } else {
@@ -4272,11 +4197,14 @@ if ($action === 'generar_imagen') {
                 }
             }
 
-            // 👇 CORRECCIÓN: ZImage eliminado de esta ruta 👇
             if ((isset($is_flux) && $is_flux) || (isset($is_chroma) && $is_chroma)) {
-                // 🌟 RUTA NEXT-GEN: FLUX REDUX 🌟
+                // FLUX REDUX (Flux 1 / Chroma)
+                $clip_vis_redux = $ipa_clip_vision !== '' ? $ipa_clip_vision : 'sigclip_vision_patch14_384.safetensors';
+                $style_mod_redux = $ipa_style_model !== '' ? $ipa_style_model : 'flux1-redux-dev.safetensors';
+                $redux_strength = max(0.0, min(1.0, floatval($ipa_weight)));
+
                 $workflow["201"] = [
-                    "inputs" => ["clip_name" => "sigclip_vision_patch14_384.safetensors"],
+                    "inputs" => ["clip_name" => $clip_vis_redux],
                     "class_type" => "CLIPVisionLoader"
                 ];
                 $workflow["202"] = [
@@ -4284,7 +4212,7 @@ if ($action === 'generar_imagen') {
                     "class_type" => "CLIPVisionEncode"
                 ];
                 $workflow["203"] = [
-                    "inputs" => ["style_model_name" => "flux1-redux-dev.safetensors"],
+                    "inputs" => ["style_model_name" => $style_mod_redux],
                     "class_type" => "StyleModelLoader"
                 ];
                 $workflow["204"] = [
@@ -4292,42 +4220,68 @@ if ($action === 'generar_imagen') {
                         "conditioning" => $current_positive,
                         "style_model" => ["203", 0],
                         "clip_vision_output" => ["202", 0],
-                        "strength" => floatval($ipa_weight),
-                        "strength_type" => "multiply" 
+                        "strength" => $redux_strength,
+                        "strength_type" => $ipa_redux_strength_type
                     ],
                     "class_type" => "StyleModelApply"
                 ];
-                
                 $current_positive = ["204", 0];
-
             } else {
-                // 🧱 RUTA CLÁSICA: IP-Adapter Advanced (SDXL / SD1.5) 🧱
+                // IP-ADAPTER CLÁSICO (SDXL / SD 1.5)
+                if ($ipa_model === '') {
+                    echo json_encode(['error' => __('err_ipa_no_model') ?? 'Selecciona un modelo IP-Adapter instalado en ComfyUI.']);
+                    exit();
+                }
+
+                $clip_vis_classic = $ipa_clip_vision !== ''
+                    ? $ipa_clip_vision
+                    : (stripos($ipa_model, 'bigg') !== false
+                        ? 'CLIP-ViT-bigG-14-laion2B-39B-b160k.safetensors'
+                        : 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors');
+
                 $workflow["201"] = [
                     "inputs" => ["ipadapter_file" => $ipa_model],
                     "class_type" => "IPAdapterModelLoader"
                 ];
                 $workflow["202"] = [
-                    "inputs" => ["clip_name" => "CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors"],
+                    "inputs" => ["clip_name" => $clip_vis_classic],
                     "class_type" => "CLIPVisionLoader"
                 ];
+
+                $ipa_adv_inputs = [
+                    "weight" => $ipa_weight,
+                    "weight_type" => $ipa_weight_type,
+                    "combine_embeds" => "concat",
+                    "start_at" => $ipa_start,
+                    "end_at" => $ipa_end,
+                    "embeds_scaling" => "V only",
+                    "model" => [$current_model_node, 0],
+                    "ipadapter" => ["201", 0],
+                    "image" => $last_image_node,
+                    "clip_vision" => ["202", 0]
+                ];
+
+                // Si el deslizador de ruido > 0, conectamos IPAdapterNoise como image_negative
+                if ($ipa_noise > 0.0) {
+                    $workflow["202_noise"] = [
+                        "inputs" => [
+                            "type" => "fade",
+                            "strength" => $ipa_noise,
+                            "blur" => 2,
+                            "image_optional" => $last_image_node
+                        ],
+                        "class_type" => "IPAdapterNoise"
+                    ];
+                    $ipa_adv_inputs["image_negative"] = ["202_noise", 0];
+                }
+
                 $workflow["203"] = [
-                    "inputs" => [
-                        "weight" => $ipa_weight,
-                        "weight_type" => $ipa_weight_type,
-                        "combine_embeds" => "concat",
-                        "start_at" => $ipa_start,
-                        "end_at" => $ipa_end,
-                        "embeds_scaling" => "V only",
-                        "model" => [$current_model_node, 0],
-                        "ipadapter" => ["201", 0],
-                        "image" => $last_image_node,
-                        "clip_vision" => ["202", 0]
-                    ], 
+                    "inputs" => $ipa_adv_inputs,
                     "class_type" => "IPAdapterAdvanced"
                 ];
                 $current_model_node = "203";
             }
-       } else {
+        } else {
             echo json_encode(['error' => __('err_ipadapter_upload') ?? 'Error subiendo imágenes al IP-Adapter.']);
             exit();
         }
@@ -4636,6 +4590,13 @@ if ($action === 'generar_imagen') {
         if (isset($workflow["12_noise"])) unset($workflow["12_noise"]);
 
         $meta_modo = 'Qwen 2.1 Edit (' . count($qwen_raw_nodes) . ' img' . (!empty($mask_data_base64) && !$is_outpainting ? ' + Mask' : '') . ')';
+    }
+	
+	if (isset($workflow["303"]) && ($workflow["303"]["class_type"] ?? '') === 'ControlNetApplyAdvanced') {
+        $workflow["303"]["inputs"]["positive"] = $current_positive;
+        $workflow["303"]["inputs"]["negative"] = $current_negative;
+        $current_positive = ["303", 0];
+        $current_negative = ["303", 1];
     }
 	
 	// 3. RUTA FIBO 2.0 (Edición Simple y Multicarga hasta 9 imágenes)
@@ -6529,7 +6490,10 @@ if ($action === 'generar_imagen') {
         $row_hist = $stmt_check->fetch();
 
         if ($row_hist) {
-            if (!empty($row_hist['imagen_path'])) {
+            $ya_reclamado = !empty($row_hist['imagen_path'])
+                || is_file(__DIR__ . '/../galeria/workflow_' . $historial_id . '.json');
+
+            if ($ya_reclamado) {
                 $safe_desc = !empty($row_hist['descripcion_original'])
                     ? preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', (string)$row_hist['descripcion_original'])
                     : $safe_desc_direct;
@@ -6969,6 +6933,66 @@ if ($action === 'get_rembg_models') {
     }
 
     echo json_encode(['installed' => true, 'groups' => $groups]);
+    exit();
+}
+
+// ==============================================================================
+// --- ACCIÓN: AUTODETECCIÓN DE MODELOS IP-ADAPTER, CLIP VISION Y FLUX REDUX ---
+// ==============================================================================
+if ($action === 'get_ipa_models') {
+    $nodos = [
+        'IPAdapterModelLoader' => 'ipadapter_file',
+        'CLIPVisionLoader'     => 'clip_name',
+        'StyleModelLoader'     => 'style_model_name'
+    ];
+
+    $mh = curl_multi_init();
+    $handles = [];
+    foreach (array_keys($nodos) as $cls) {
+        $ch = curl_init(rtrim(COMFY_URL, '/') . '/object_info/' . rawurlencode($cls));
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+        curl_multi_add_handle($mh, $ch);
+        $handles[$cls] = $ch;
+    }
+
+    $running = null;
+    do {
+        curl_multi_exec($mh, $running);
+        curl_multi_select($mh, 0.2);
+    } while ($running > 0);
+
+    $res_out = [
+        'ipadapter_models'   => [],
+        'clip_vision_models' => [],
+        'style_models'       => []
+    ];
+
+    $mapa_claves = [
+        'IPAdapterModelLoader' => 'ipadapter_models',
+        'CLIPVisionLoader'     => 'clip_vision_models',
+        'StyleModelLoader'     => 'style_models'
+    ];
+
+    foreach ($handles as $cls => $ch) {
+        $raw = curl_multi_getcontent($ch);
+        $dec = $raw ? json_decode($raw, true) : null;
+        $campo = $nodos[$cls];
+        $req = $dec[$cls]['input']['required'] ?? [];
+
+        if (isset($req[$campo])) {
+            if (isset($req[$campo][1]['options']) && is_array($req[$campo][1]['options'])) {
+                $res_out[$mapa_claves[$cls]] = $req[$campo][1]['options'];
+            } elseif (is_array($req[$campo][0])) {
+                $res_out[$mapa_claves[$cls]] = $req[$campo][0];
+            }
+        }
+        curl_multi_remove_handle($mh, $ch);
+        curl_close($ch);
+    }
+    curl_multi_close($mh);
+
+    echo json_encode($res_out);
     exit();
 }
 ?>

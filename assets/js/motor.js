@@ -5,8 +5,6 @@
 const isAvanzado = APP_ENV.isAvanzado; 
 const isAdmin = APP_ENV.isAdmin;
 
-const isPro = Boolean(APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin');
-
 let lastGeneratedPrompt = { pos: "", neg: "" }; 
 let currentPromptId = 0;
 let currentSessionFingerprint = ""; // NUEVO: Huella de sesión inteligente
@@ -152,15 +150,6 @@ document.addEventListener('DOMContentLoaded', () => {
 window.bandejaArchivos = [];
 
 window.obtenerLimiteBandeja = function() {
-    if (!isPro) {
-        return {
-            max: 2,
-            msg: (typeof GartyLang !== 'undefined' && GartyLang.err_pro_multitray_limit)
-                ? GartyLang.err_pro_multitray_limit
-                : 'La versión gratuita admite hasta 2 imágenes de referencia simultáneas. Actualiza a PRO para usar hasta 9.'
-        };
-    }
-
     const modelSel = document.getElementById('modelSelector');
     const selOpt = (modelSel && modelSel.selectedIndex >= 0) ? modelSel.options[modelSel.selectedIndex] : null;
     const modText = selOpt
@@ -356,10 +345,16 @@ window.saveMaskState = function() {
 window.undoMask = function() {
     if (window.maskStep > 0) {
         window.maskStep--;
+        if (window.maskStep === 0) {
+            window.clearMask(false);
+            return;
+        }
         let canvasPic = new Image();
-        canvasPic.onload = function() { maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); maskCtx.drawImage(canvasPic, 0, 0); }
+        canvasPic.onload = function() { maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); maskCtx.drawImage(canvasPic, 0, 0); };
         canvasPic.src = window.maskHistory[window.maskStep];
-    } else if (window.maskStep === 0) { window.clearMask(false); }
+    } else if (window.maskStep === 0) {
+        window.clearMask(false);
+    }
 };
 
 window.clearMask = function(saveState = true) {
@@ -424,6 +419,14 @@ window.clearUploadData = function(keepTray = false) {
         if (previewContainer.querySelectorAll('.badge').length === 0 && !document.getElementById('videoFramePreview')) {
             previewContainer.style.display = 'none';
         }
+    }
+	
+	if (typeof window.clearMask === 'function') window.clearMask(false);
+    if (typeof window.resetOutpaintInputs === 'function') window.resetOutpaintInputs();
+    const lamaToggle = document.getElementById('toggleLamaMode');
+    if (lamaToggle && lamaToggle.checked) {
+        lamaToggle.checked = false;
+        if (typeof toggleLamaUI === 'function') toggleLamaUI(false);
     }
 };
 
@@ -664,9 +667,13 @@ async function autoCaptionReference(imageId, btnElement) {
         canvas.width = width; canvas.height = height; ctx.drawImage(imgEl, 0, 0, width, height);
         let base64Image = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
 
-        const fd = new FormData(); fd.append('action', 'vision_extract'); fd.append('image', base64Image);
-        fd.append('idioma', APP_ENV.lang); fd.append('proposito', 'extension'); 
-        const response = await fetch('procesar.php', { method: 'POST', body: fd });
+        const fd = new FormData();
+        fd.append('action', 'vision_extract');
+        fd.append('image', base64Image);
+        fd.append('idioma', APP_ENV.lang);
+        fd.append('proposito', 'extension');
+        fd.append('selector', document.getElementById('selector')?.value || '');
+		const response = await fetch('procesar.php', { method: 'POST', body: fd });
         const data = await response.json();
 
         if (data.error) { SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title, text: data.error }); return; }
@@ -751,14 +758,38 @@ function clearIpAdapter() {
 }
 
 const ipaInputElem = document.getElementById('ipaInput') || document.getElementById('ipAdapterInput');
+window.normalizarImagenesIpa = async function() {
+    if (!window.currentIpAdapterImages || window.currentIpAdapterImages.length <= 1) return;
+    window.currentIpAdapterImages = await Promise.all(window.currentIpAdapterImages.map(b64 => new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => {
+            if (img.width === 512 && img.height === 512) { resolve(b64); return; }
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            const size = Math.min(img.width, img.height);
+            const sx = (img.width - size) / 2;
+            const sy = (img.height - size) / 2;
+            ctx.drawImage(img, sx, sy, size, size, 0, 0, 512, 512);
+            resolve(canvas.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = () => resolve(b64);
+        img.src = b64;
+    })));
+};
+
 if (ipaInputElem) {
     ipaInputElem.addEventListener('change', async function(e) {
-        const files = Array.from(e.target.files); if (!files.length) return;
+        const files = Array.from(e.target.files);
+        if (!files.length) return;
         window.currentIpAdapterImages = window.currentIpAdapterImages || [];
 
-        // Limitar a máximo 4 imágenes
         if (window.currentIpAdapterImages.length + files.length > 4) {
-            SwalDark.fire({ icon: 'info', title: 'Límite alcanzado', text: 'Puedes usar un máximo de 4 referencias simultáneas en el IP-Adapter.' });
+            SwalDark.fire({
+                icon: 'info',
+                title: (typeof GartyLang !== 'undefined' && GartyLang.swal_limit_tray_title) ? GartyLang.swal_limit_tray_title : 'Límite alcanzado',
+                text: (typeof GartyLang !== 'undefined' && GartyLang.swal_limit_ipa_text) ? GartyLang.swal_limit_ipa_text : 'Puedes usar un máximo de 4 referencias simultáneas en el IP-Adapter.'
+            });
             files.splice(4 - window.currentIpAdapterImages.length);
         }
 
@@ -768,15 +799,14 @@ if (ipaInputElem) {
                 reader.onload = function(event) {
                     const img = new Image();
                     img.onload = () => {
-                        // Forzamos recorte perfecto 512x512 para que ComfyUI las empaquete sin crashear
+                        let w = img.width, h = img.height;
+                        const MAX = 1024;
+                        if (w > h && w > MAX) { h = Math.round(h * (MAX / w)); w = MAX; }
+                        else if (h >= w && h > MAX) { w = Math.round(w * (MAX / h)); h = MAX; }
                         const canvas = document.createElement('canvas');
-                        canvas.width = 512; canvas.height = 512;
-                        const ctx = canvas.getContext('2d');
-                        const size = Math.min(img.width, img.height);
-                        const sx = (img.width - size) / 2;
-                        const sy = (img.height - size) / 2;
-                        ctx.drawImage(img, sx, sy, size, size, 0, 0, 512, 512);
-                        window.currentIpAdapterImages.push(canvas.toDataURL('image/jpeg', 0.85));
+                        canvas.width = w; canvas.height = h;
+                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                        window.currentIpAdapterImages.push(canvas.toDataURL('image/jpeg', 0.88));
                         resolve();
                     };
                     img.src = event.target.result;
@@ -784,8 +814,9 @@ if (ipaInputElem) {
                 reader.readAsDataURL(file);
             });
         }
+        await window.normalizarImagenesIpa();
         renderIpaGallery();
-        ipaInputElem.value = ''; // Reseteamos el input
+        ipaInputElem.value = '';
     });
 }
 
@@ -798,11 +829,12 @@ function renderIpaGallery() {
         container.classList.add('d-none'); return;
     }
 
+    const txtQuitar = (typeof GartyLang !== 'undefined' && GartyLang.btn_quitar) ? GartyLang.btn_quitar : 'Quitar';
     container.classList.remove('d-none');
     gallery.innerHTML = window.currentIpAdapterImages.map((b64, i) => `
         <div class="position-relative" style="width: 70px; height: 70px;">
             <img src="${b64}" class="img-fluid rounded border border-primary shadow-sm w-100 h-100" style="object-fit: cover;">
-            <button type="button" class="btn btn-danger position-absolute top-0 start-100 translate-middle rounded-circle p-0 d-flex align-items-center justify-content-center border border-dark" style="width: 20px; height: 20px; font-size: 10px; z-index: 10;" onclick="removeIpaImage(${i})" title="Quitar"><i class="bi bi-x-lg"></i></button>
+            <button type="button" class="btn btn-danger position-absolute top-0 start-100 translate-middle rounded-circle p-0 d-flex align-items-center justify-content-center border border-dark" style="width: 20px; height: 20px; font-size: 10px; z-index: 10;" onclick="removeIpaImage(${i})" title="${txtQuitar}"><i class="bi bi-x-lg"></i></button>
         </div>
     `).join('');
 }
@@ -908,7 +940,6 @@ async function eliminarModeloRostro() {
 }
 
 async function cargarRostrosGuardados() {
-    if (!isPro) return;
     const select = document.getElementById('reactorSavedFaces');
     if (!select || select.options.length > 1) return; // Evita recargas innecesarias
     try {
@@ -1094,8 +1125,14 @@ if (faceInputElem) {
 
 function clearAudio() {
     currentAudioBase64 = null;
-    const audioIn = document.getElementById('audioInput'); if(audioIn) audioIn.value = "";
-    const badge = document.getElementById('audioBadge'); if(badge) badge.remove();
+    window.currentAudioBase64 = null;
+    const audioIn = document.getElementById('audioInput'); if (audioIn) audioIn.value = "";
+    const badge = document.getElementById('audioBadge'); if (badge) badge.remove();
+    const container = document.getElementById('imgPreviewContainer');
+    const visor = document.getElementById('visorEdicionContainer');
+    if (container && container.querySelectorAll('.badge').length === 0 && (!visor || visor.style.display === 'none')) {
+        container.style.display = 'none';
+    }
 }
 
 const audioInpElem = document.getElementById('audioInput');
@@ -1901,26 +1938,22 @@ function updateUIForSelector(sel) {
         else { reactorBlock.style.display = 'none'; if(reactorToggle) reactorToggle.checked = false; }
     }
 
-    const ipaBlock = document.getElementById('ipAdapterBlock'); const ipaToggle = document.getElementById('ipAdapterToggle');
-    const ipaAdvancedControls = document.getElementById('ipaAdvancedControls'); const ipaTitleLabel = document.getElementById('ipaTitleLabel');
+    const ipaBlock = document.getElementById('ipAdapterBlock');
+    const ipaToggle = document.getElementById('ipAdapterToggle');
     if (ipaBlock) {
         if (cfg.ipa) {
             ipaBlock.style.display = 'block';
-            if (!isPro && ipaToggle) { ipaToggle.disabled = true; ipaToggle.checked = false; }
-            
-            if (cfg.ipaType === 'redux') {
-                if (ipaAdvancedControls) ipaAdvancedControls.style.display = 'none';
-                if (ipaTitleLabel) { ipaTitleLabel.innerText = (typeof GartyLang !== 'undefined' && GartyLang.tit_flux_redux) ? GartyLang.tit_flux_redux : 'TRANSFERENCIA DE ESTILO (FLUX Redux)'; }
-            } else {
-                if (ipaAdvancedControls) ipaAdvancedControls.style.display = isPro ? 'flex' : 'none';
-                if (ipaTitleLabel) { ipaTitleLabel.innerText = (typeof GartyLang !== 'undefined' && GartyLang.tit_ipadapter) ? GartyLang.tit_ipadapter : 'TRANSFERENCIA DE ESTILO (IP-Adapter)'; }
+        } else {
+            ipaBlock.style.display = 'none';
+            if (ipaToggle) {
+                ipaToggle.checked = false;
+                if (typeof toggleIpAdapterUI === 'function') toggleIpAdapterUI();
             }
-        } else { 
-            ipaBlock.style.display = 'none'; 
-            if(ipaToggle) { ipaToggle.checked = false; if(typeof toggleIpAdapterUI === 'function') toggleIpAdapterUI(); } 
         }
     }
-
+    if (typeof window.actualizarUxHerramientasDiT === 'function') {
+        window.actualizarUxHerramientasDiT();
+    }
     const denoiseBlock = document.getElementById('denoiseBlock'); if (denoiseBlock) denoiseBlock.style.display = cfg.denoiseBatch ? 'block' : 'none';
     const globalDenoiseBlock = document.getElementById('globalDenoiseBlock'); if (globalDenoiseBlock) globalDenoiseBlock.style.display = cfg.denoiseBatch ? 'block' : 'none';
     const batchBlock = document.getElementById('batchSize') ? document.getElementById('batchBlock') : null; if (batchBlock) batchBlock.style.display = cfg.batch ? 'block' : 'none';
@@ -1942,11 +1975,11 @@ function updateUIForSelector(sel) {
     
     const canEdit = cfg.staticGraphic && isAvanzado;
     
-    const inpaintToolbar = document.getElementById('inpaintToolbar'); const outpaintToolbar = document.getElementById('outpaintToolbar');
+    const inpaintToolbar = document.getElementById('inpaintToolbar');
     const maskCanvas = document.getElementById('maskCanvas');
+    const editToolsOn = Boolean(document.getElementById('editToolsToggle')?.checked);
     if (inpaintToolbar) inpaintToolbar.style.display = (canEdit && hasImage) ? 'flex' : 'none';
-    if (outpaintToolbar) outpaintToolbar.style.display = (canEdit && hasImage) ? 'flex' : 'none';
-    if (maskCanvas) maskCanvas.style.display = (canEdit && hasImage) ? 'block' : 'none';
+    if (maskCanvas) maskCanvas.style.display = (canEdit && hasImage && editToolsOn) ? 'block' : 'none';
     
     const hiresBlock = document.getElementById('hiresBlock');
     if (hiresBlock) {
@@ -2110,26 +2143,34 @@ function clearResultsUI() {
 
 const mainSelector = document.getElementById('selector');
 if (mainSelector) {
-    mainSelector.addEventListener('change', (e) => {
+    mainSelector.addEventListener('change', async (e) => {
         document.getElementById('descripcion').value = ""; 
         const imageInput = document.getElementById('imageInput'); if(imageInput) imageInput.value = ""; 
         if(typeof clearAudio === 'function') clearAudio(); 
         document.getElementById('imgPreviewContainer').style.display = 'none'; currentDocumentText = ""; currentImageBase64 = null; 
         
-        // --- NUEVO: Limpiar la bandeja al cambiar de modelo ---
+        // Limpiar la bandeja al cambiar de categoría
         if (typeof window.renderizarBandeja === 'function') {
             window.bandejaArchivos = [];
             window.renderizarBandeja();
         }
-        // ------------------------------------------------------
 
-        clearResultsUI(); updateUIForSelector(e.target.value);
-        if(typeof updateModelFilter === 'function') updateModelFilter(e.target.value); 
-        if(typeof updateLoraFilter === 'function') updateLoraFilter(e.target.value);
+        clearResultsUI();
+        if (typeof updateModelFilter === 'function') await updateModelFilter(e.target.value); 
+        if (typeof updateLoraFilter === 'function') updateLoraFilter(e.target.value);
+        updateUIForSelector(e.target.value);
         
         document.querySelectorAll('.lora-l-box').forEach(box => { box.style.display = (e.target.value === '[VIDEO]') ? 'block' : 'none'; });
         
-        if (e.target.value === '[CHAT]') { const cajaIdea = document.getElementById('descriptionContent'); if (cajaIdea) cajaIdea.innerText = ''; }
+        if (e.target.value === '[CHAT]') {
+            const cajaIdea = document.getElementById('descriptionContent');
+            if (cajaIdea) cajaIdea.innerText = '';
+        } else {
+            const modelSel = document.getElementById('modelSelector');
+            if (modelSel && modelSel.options.length > 0) {
+                modelSel.dispatchEvent(new Event('change'));
+            }
+        }
     });
 }
 
@@ -2186,8 +2227,8 @@ window.sincronizarPanelSeedVR2 = function() {
     const sel = document.getElementById('selector')?.value;
 
     if (!hiresBlock) return;
-
-    if (esSv2 && isPro && (sel === '[VIDEO]' || sel === '[NATURAL_IMAGE]')) {
+	
+	if (esSv2 && (sel === '[VIDEO]' || sel === '[NATURAL_IMAGE]')) {
         hiresBlock.style.display = 'block';
         hiresBlock.dataset.autoSv2 = '1';
 
@@ -2412,9 +2453,10 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
     }
 	// -------------------------------------------
     
-   // LaMa Remover (Borrado Mágico)
+   // LaMa Remover (solo si el panel de edición está encendido)
+    const editToolsActive = Boolean(document.getElementById('editToolsToggle')?.checked);
     const toggleLama = document.getElementById('toggleLamaMode');
-    if (toggleLama && toggleLama.checked) {
+    if (editToolsActive && toggleLama && toggleLama.checked) {
         fd.append('lama_enabled', 'true');
     }
 
@@ -2433,7 +2475,13 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
         const ipaWeight = document.getElementById('ipaWeight') ? document.getElementById('ipaWeight').value : '0.8';
         const ipaStart = document.getElementById('ipaStart') ? document.getElementById('ipaStart').value : '0.0';
         const ipaEnd = document.getElementById('ipaEnd') ? document.getElementById('ipaEnd').value : '1.0';
+		const ipaClipVision = document.getElementById('ipaClipVision') ? document.getElementById('ipaClipVision').value : '';
+        const ipaStyleModel = document.getElementById('ipaStyleModel') ? document.getElementById('ipaStyleModel').value : '';
+        const ipaReduxStrengthType = document.getElementById('ipaReduxStrengthType') ? document.getElementById('ipaReduxStrengthType').value : 'multiply';
 
+        fd.append('ipa_clip_vision', ipaClipVision);
+        fd.append('ipa_style_model', ipaStyleModel);
+        fd.append('ipa_redux_strength_type', ipaReduxStrengthType);
         fd.append('ipa_model', ipaModel); 
         fd.append('ipa_weight_type', ipaWeightType);
         fd.append('ipa_noise', ipaNoise); 
@@ -2474,7 +2522,9 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
         fd.append('controlnet_enabled', 'true'); fd.append('controlnet_image', currentCnBase64.split(',')[1]);
         fd.append('controlnet_model', document.getElementById('cnModelSelector').value); fd.append('controlnet_preprocessor', document.getElementById('cnPreprocessor').value);
         fd.append('controlnet_weight', document.getElementById('cnWeight').value); fd.append('controlnet_start', document.getElementById('cnStart').value);
-        fd.append('controlnet_end', document.getElementById('cnEnd').value); fd.append('controlnet_mode', document.getElementById('cnMode').value);
+        fd.append('controlnet_end', document.getElementById('cnEnd').value);
+        const cnUnionType = document.getElementById('cnUnionType') ? document.getElementById('cnUnionType').value : 'auto';
+        fd.append('cn_union_type', cnUnionType);
         
 		// --- NUEVO: PARÁMETROS DW POSE ---									 
         const cnPreproc = document.getElementById('cnPreprocessor').value;
@@ -2511,16 +2561,20 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
         } else {
             fd.append('init_image', currentImageBase64.split(',')[1]);
         }
-        const extractedMask = extractMaskBase64();
-        if (extractedMask) { fd.append('mask_data', extractedMask); }
-        
-        if (document.getElementById('outTop')) {
-            fd.append('outpaint_top', document.getElementById('outTop').value); fd.append('outpaint_bottom', document.getElementById('outBottom').value);
-            fd.append('outpaint_left', document.getElementById('outLeft').value); fd.append('outpaint_right', document.getElementById('outRight').value);
+        if (editToolsActive) {
+            const extractedMask = extractMaskBase64();
+            if (extractedMask) { fd.append('mask_data', extractedMask); }
+
+            if (document.getElementById('outTop')) {
+                fd.append('outpaint_top', document.getElementById('outTop').value);
+                fd.append('outpaint_bottom', document.getElementById('outBottom').value);
+                fd.append('outpaint_left', document.getElementById('outLeft').value);
+                fd.append('outpaint_right', document.getElementById('outRight').value);
+            }
+            const maskBlur = document.getElementById('maskBlur'); if (maskBlur) fd.append('mask_blur', maskBlur.value);
+            const inpaintFill = document.getElementById('inpaintFill'); if (inpaintFill) fd.append('inpaint_fill', inpaintFill.value);
+            const inpaintArea = document.getElementById('inpaintArea'); if (inpaintArea) fd.append('inpaint_area', inpaintArea.value);
         }
-        const maskBlur = document.getElementById('maskBlur'); if (maskBlur) fd.append('mask_blur', maskBlur.value);
-        const inpaintFill = document.getElementById('inpaintFill'); if (inpaintFill) fd.append('inpaint_fill', inpaintFill.value);
-        const inpaintArea = document.getElementById('inpaintArea'); if (inpaintArea) fd.append('inpaint_area', inpaintArea.value);
     }
     
     // 5. AUDIO Y UTILIDADES EXTRA
@@ -2793,40 +2847,16 @@ async function executeProcess(fd, selValue, retries = 2, loadingId = null, silen
         let p = ""; let n = "";
         try { const parsed = JSON.parse(data.choices[0].message.content); p = parsed.prompt || ""; n = parsed.negative_prompt || ""; } catch(e) { p = data.choices[0].message.content; }
 
-        if (selValue !== '[CHAT]') {
-            // Guardamos localmente para los presets
-            lastGeneratedPrompt.pos = p; lastGeneratedPrompt.neg = n;
-            const applied = getPromptsWithPresets(p, n);
-            showGeneratedPromptsInUI(applied.pos, applied.neg, selValue);
-            
-            // --- NUEVO: AUTO-RENDERIZADO BLINDADO ---
-            if (window.autoRenderAfterPrompt) {
-                window.autoRenderAfterPrompt = false; 
-                setTimeout(() => {
-                    // Enviamos explícitamente el ID que acabamos de recibir del servidor,
-                    // evitando que runGpu() se confunda con variables globales desactualizadas.
-                    if (typeof runGpu === 'function') {
-                        // Inyectamos el ID fresco en un atributo data-dbid del botón temporalmente
-                        const gpuBtn = document.getElementById('gpuArquitectoBtn');
-                        if (gpuBtn && !gpuBtn.disabled) {
-                            gpuBtn.dataset.dbid = currentPromptId; 
-                            gpuBtn.click();
-                        }
-                    }
-                }, 800); 
-            }
-        }
-
-        if (selValue === '[CHAT]') { 
-            // Guardamos la respuesta de la IA en el historial para que lo recuerde luego
+        if (selValue === '[CHAT]') {
             if (p) window.chatHistory.push({ role: 'assistant', content: p });
-            
+
             if (loadingId) {
-                const b = document.getElementById(loadingId); const ts = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
-                
+                const b = document.getElementById(loadingId);
+                const ts = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+
                 let contentHtml = window.formatearMarkdownChat ? window.formatearMarkdownChat(p) : p;
-                
-                if (isAvanzado && p.length > 5 && !p.includes(typeof GartyLang !== 'undefined' && GartyLang.txt_ai_greeting ? GartyLang.txt_ai_greeting : '¡Hola!')) {
+
+                if (p.length > 5 && !p.includes(typeof GartyLang !== 'undefined' && GartyLang.txt_ai_greeting ? GartyLang.txt_ai_greeting : '¡Hola!')) {
                     const payloadId = 'pld_' + Date.now() + Math.floor(Math.random() * 10000);
                     window.gartyChatPayloads = window.gartyChatPayloads || {};
                     window.gartyChatPayloads[payloadId] = p;
@@ -2839,22 +2869,27 @@ async function executeProcess(fd, selValue, retries = 2, loadingId = null, silen
 
                 b.innerHTML = `${contentHtml}<span class="bubble-meta">${typeof GartyLang !== 'undefined' && GartyLang.txt_architect ? GartyLang.txt_architect : 'Arquitecto'} — ${ts}</span>`;
                 document.getElementById('chatThreadContainer').scrollTop = document.getElementById('chatThreadContainer').scrollHeight;
-            } else { addMessageToUI('ai', p); }
+            } else {
+                addMessageToUI('ai', p);
+            }
         } else {
-            lastGeneratedPrompt.pos = p; lastGeneratedPrompt.neg = n;
+            lastGeneratedPrompt.pos = p;
+            lastGeneratedPrompt.neg = n;
             const applied = getPromptsWithPresets(p, n);
             showGeneratedPromptsInUI(applied.pos, applied.neg, selValue);
-            
-            // --- NUEVO: AUTO-RENDERIZADO PARA EL AUTO-ARQUITECTO ---
+
             if (window.autoRenderAfterPrompt) {
-                window.autoRenderAfterPrompt = false; // Apagamos la bandera
+                window.autoRenderAfterPrompt = false;
                 setTimeout(() => {
-                    // Simulamos el clic en el botón morado de la GPU
-                    const gpuBtn = document.getElementById('gpuArquitectoBtn');
-                    if (gpuBtn && !gpuBtn.disabled) gpuBtn.click();
-                }, 800); // 800ms de pausa para que el usuario vea que el prompt se ha generado
+                    if (typeof runGpu === 'function') {
+                        const gpuBtn = document.getElementById('gpuArquitectoBtn');
+                        if (gpuBtn && !gpuBtn.disabled) {
+                            gpuBtn.dataset.dbid = currentPromptId;
+                            gpuBtn.click();
+                        }
+                    }
+                }, 800);
             }
-            // --------------------------------------------------------
         }
     } catch (error) { 
         window.autoRenderAfterPrompt = false; // Por seguridad, apagamos si hay error 
@@ -2994,11 +3029,6 @@ document.getElementById('promptForm').onsubmit = async (e) => {
             const thread = document.getElementById('chatThreadContainer'); const loadingId = 'loading-' + Date.now();
             const b = document.createElement('div'); b.className = `chat-bubble bubble-ai`; b.id = loadingId;
             
-            if (!isAvanzado) {
-                b.innerHTML = `<span class="text-danger"><i class="bi bi-shield-x"></i> ${GartyLang.chat_err_role_images || 'No tienes permisos.'}</span>`;
-                thread.appendChild(b); thread.scrollTop = thread.scrollHeight; document.getElementById('submitBtn').disabled = false; return;
-            }
-
             const msgInicial = isGpuCmd ? (GartyLang.msg_gpu_direct || 'Enviando a GPU...') : (GartyLang.msg_gpu_ai || 'Consultando a la IA...');
             b.innerHTML = `<div class="d-flex align-items-center text-info"><div class="spinner-border spinner-border-sm me-2"></div> <small>${msgInicial}</small></div>`;
             thread.appendChild(b); thread.scrollTop = thread.scrollHeight;
@@ -3471,6 +3501,14 @@ async function _construirPayloadGpu(mode, ideaInicial, isModoDirecto, isPureMode
     if (isPureMode && !currentImageBase64 && !window.currentVideoBase64 && !window.loteBatchActivo) { 
         throw new Error('STOP_LOUD_MSG:' + JSON.stringify({title: GartyLang.swal_pure_title, text: GartyLang.swal_pure_text}));
     }
+	
+	const isLamaOn = Boolean(document.getElementById('editToolsToggle')?.checked && document.getElementById('toggleLamaMode')?.checked);
+    if (isLamaOn && !hasMaskStrokes) {
+        throw new Error('STOP_LOUD_MSG:' + JSON.stringify({
+            title: GartyLang.ctrl_lama_remover || 'Borrado Mágico (LaMa Remover)',
+            text: GartyLang.err_lama_no_mask || 'Pinta con el pincel sobre la imagen la zona que quieres borrar con LaMa.'
+        }));
+    }
     
     return { finalPrompt, finalNegPrompt };
 }
@@ -3660,9 +3698,15 @@ async function runGpu(mode = 'directo') {
         currentSessionFingerprint = newFingerprint;
     }
 
+    // Si ese historial_id ya tiene una generación activa en curso, abrimos un registro nuevo
+    if (safeDbId > 0 && window.activeRadars && Object.values(window.activeRadars).some(r => Number(r.dbId) === Number(safeDbId))) {
+        safeDbId = 0;
+        currentPromptId = 0;
+    }
+
     fd.append('session_fingerprint', currentSessionFingerprint);
     if (safeDbId > 0) fd.append('historial_id', safeDbId);
-    
+
     fd = appendUIParametersToFormData(fd);
 
     if (typeof getActiveAudioConfig === 'function') {
@@ -3686,12 +3730,7 @@ async function runGpu(mode = 'directo') {
     }
 
     const batchVal = document.getElementById('batchSize') ? document.getElementById('batchSize').value : "1";
-	if (!isPro && ['inf', 'all', 'xy_lora', 'xy_denoise', 'xy_cfg'].includes(batchVal)) {
-		SwalDark.fire({ icon: 'info', title: 'PRO', text: GartyLang.err_pro_benchmark || 'Esta función por lotes es exclusiva para usuarios PRO.' });
-		_actualizarBotonRender(buttonUsed, 'restaurar', originalBtnText);
-		return;
-	}
-    const seedVal = document.getElementById('seedInput') ? parseInt(document.getElementById('seedInput').value) : -1;
+	const seedVal = document.getElementById('seedInput') ? parseInt(document.getElementById('seedInput').value) : -1;
 
     // --- Módulo Bucle, Lote y Benchmark ---
     if (batchVal === 'inf') {
@@ -4425,28 +4464,22 @@ function construirTarjetaImagen(imgData, dbId = 0, isChat = false, isVision = fa
                 ${!isVision ? `
                 <a href="javascript:void(0)" onclick="enviarImagenA('${mediaSrc}', 'principal')" class="btn btn-sm btn-danger rounded-circle shadow" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; opacity: 0.9;" title="${GartyLang.btn_edit_inpaint}"><i class="bi bi-brush"></i></a>
                 ` : ''}
-			    ${!isVision && isVideo && isPro ? `
+                ${!isVision && isVideo ? `
                 <a href="javascript:void(0)" onclick="if(typeof enviarVideoAFoley === 'function') enviarVideoAFoley('${mediaSrc}')" class="btn btn-sm btn-info rounded-circle shadow" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; opacity: 0.9;" title="${GartyLang.btn_send_foley || 'Sonorizar Vídeo con Foley (Hunyuan)'}"><i class="bi bi-volume-up-fill text-dark"></i></a>
                 ` : ''}
                 ${!isVision && !showMergeCheckbox ? `
-                ${isPro ? `
                 <a href="javascript:void(0)" onclick="enviarImagenA('${mediaSrc}', 'reactor')" class="btn btn-sm btn-warning rounded-circle shadow" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; opacity: 0.9;" title="${GartyLang.btn_use_face || 'Usar como Rostro'}"><i class="bi bi-person-bounding-box text-dark"></i></a>
                 <a href="javascript:void(0)" onclick="enviarImagenA('${mediaSrc}', 'ipadapter')" class="btn btn-sm btn-info rounded-circle shadow" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; opacity: 0.9;" title="${GartyLang.btn_use_style || 'Usar en IP-Adapter'}"><i class="bi bi-images text-dark"></i></a>
-                ` : ''}
                 <a href="javascript:void(0)" onclick="enviarImagenA('${mediaSrc}', 'controlnet')" class="btn btn-sm btn-success rounded-circle shadow" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; opacity: 0.9;" title="${GartyLang.btn_use_cn || 'Usar en ControlNet'}"><i class="bi bi-magnet text-light"></i></a>
                 ` : ''}
                 ${!isAudio ? `<a href="javascript:void(0)" onclick="if(typeof prepararComparacion === 'function') prepararComparacion('${mediaSrc}', this)" class="btn btn-sm btn-secondary rounded-circle shadow btn-compare-ab" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; opacity: 0.9;" title="${GartyLang.btn_compare_ab}"><i class="bi bi-symmetry-vertical"></i></a>` : ''}
-			</div>
+            </div>
             ` : ''}
         </div>
     </div>`;
 }
 
 async function enviarImagenA(mediaSrc, destino) {
-	if (!isPro && (destino === 'reactor' || destino === 'ipadapter')) {
-        SwalDark.fire({ icon: 'info', title: 'PRO', text: GartyLang.msg_solo_pro || 'Esta herramienta es exclusiva para usuarios PRO.' });
-        return;
-    }
     if (!mediaSrc) return;
     
     // 🌟 LA AUTOPISTA UNIFICADA PARA EL PANEL PRINCIPAL 🌟
@@ -4553,6 +4586,7 @@ async function enviarImagenA(mediaSrc, destino) {
             return;
         }
         window.currentIpAdapterImages.push(base64Data);
+		await window.normalizarImagenesIpa();
         if (typeof renderIpaGallery === 'function') renderIpaGallery();
         
         const toggle = document.getElementById('ipAdapterToggle');
@@ -4961,34 +4995,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // --- CONTROL DEL MODO BORRADO MÁGICO (LaMa Remover) ---
 function toggleLamaUI(isLama) {
-    // 1. Ocultar o mostrar los parámetros exclusivos de Inpaint
     const inpaintParams = document.querySelectorAll('.inpaint-only-params');
-    inpaintParams.forEach(el => el.style.display = isLama ? 'none' : '');
+    inpaintParams.forEach(el => el.classList.toggle('d-none', isLama));
 
-    // 2. Transformar el botón principal de renderizado GPU
     const btnRender = document.getElementById('gpuDirectBtn') || document.getElementById('btnRenderGpu');
+    const btnArq = document.getElementById('submitBtn');
+    const isDirect = document.getElementById('modoDirectoToggle')?.checked;
+
     if (btnRender) {
         if (isLama) {
-            btnRender.dataset.oldClass = btnRender.className;
-            btnRender.dataset.oldText = btnRender.innerHTML;
+            if (!btnRender.dataset.oldClass) btnRender.dataset.oldClass = btnRender.className;
+            if (!btnRender.dataset.oldText) btnRender.dataset.oldText = btnRender.innerHTML;
             btnRender.className = 'btn flex-grow-1 text-light fw-bold shadow btn-danger';
-            btnRender.innerHTML = '<i class="bi bi-eraser-fill me-2"></i> 🧹 Borrar Selección Directo';
+            btnRender.innerHTML = '<i class="bi bi-eraser-fill me-2"></i> ' + (GartyLang.btn_apply_lama || 'Borrar Selección Directo');
+            if (btnArq) btnArq.style.setProperty('display', 'none', 'important');
         } else {
-            if (btnRender.dataset.oldClass) btnRender.className = btnRender.dataset.oldClass;
-            else btnRender.className = 'btn btn-gpu flex-grow-1 text-white fw-bold shadow';
-            
-            if (btnRender.dataset.oldText) btnRender.innerHTML = btnRender.dataset.oldText;
-            else btnRender.innerHTML = '<i class="bi bi-lightning-fill me-2"></i> ' + (GartyLang.btn_renderizar || 'Renderizar');
+            btnRender.className = btnRender.dataset.oldClass || 'btn btn-gpu flex-grow-1 text-white fw-bold shadow';
+            btnRender.innerHTML = btnRender.dataset.oldText || ('<i class="bi bi-lightning-fill me-2"></i> ' + (GartyLang.btn_renderizar || 'Renderizar'));
+            delete btnRender.dataset.oldClass;
+            delete btnRender.dataset.oldText;
+            if (!isDirect && btnArq) btnArq.style.removeProperty('display');
         }
     }
 
-    // 3. Por seguridad, apagar otros modos puros si se enciende LaMa
     if (isLama) {
         const ddPuro = document.getElementById('pureDDColorToggle');
-        if (ddPuro && ddPuro.checked) { ddPuro.checked = false; if(typeof toggleDDColorPuro === 'function') toggleDDColorPuro(false); }
-        
+        if (ddPuro && ddPuro.checked) { ddPuro.checked = false; if (typeof toggleDDColorPuro === 'function') toggleDDColorPuro(false); }
+
         const rembgPuro = document.getElementById('pureRembgToggle') || document.getElementById('rembgToggle');
-        if (rembgPuro && rembgPuro.checked) { rembgPuro.checked = false; if(typeof toggleRembgPuro === 'function') toggleRembgPuro(false); }
+        if (rembgPuro && rembgPuro.checked) { rembgPuro.checked = false; if (typeof toggleRembgPuro === 'function') toggleRembgPuro(false); }
+    } else if (typeof window.actualizarUxHerramientasDiT === 'function') {
+        window.actualizarUxHerramientasDiT();
     }
 }
 
@@ -5225,7 +5262,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const batchInput = document.getElementById('batchFolderInput');
     if (batchInput) {
         batchInput.addEventListener('change', async (e) => {
-            if (!isPro) { batchInput.value = ""; return; }
             const files = Array.from(e.target.files).filter(f => f.type.startsWith('image/'));
             if (files.length === 0) return;
 
@@ -5233,12 +5269,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const multiInputToggle = document.getElementById('multiInputToggle');
             const isMultiInputActive = multiInputToggle && multiInputToggle.checked;
 
-            if (isMultiInputActive) {
-                let disponibles = 9 - window.bandejaArchivos.length;
-                let archivosAProcesar = files.slice(0, disponibles);
-                
+           if (isMultiInputActive) {
+                const limite = window.obtenerLimiteBandeja();
+                const disponibles = Math.max(0, limite.max - window.bandejaArchivos.length);
+                const archivosAProcesar = files.slice(0, disponibles);
+
                 if (files.length > disponibles) {
-                    SwalDark.fire({ icon: 'info', title: typeof GartyLang !== 'undefined' && GartyLang.swal_limit_tray_title ? GartyLang.swal_limit_tray_title : 'Límite alcanzado', text: 'Solo se han podido cargar las primeras ' + disponibles + ' imágenes en la bandeja.' });
+                    SwalDark.fire({
+                        icon: 'info',
+                        title: typeof GartyLang !== 'undefined' && GartyLang.swal_limit_tray_title ? GartyLang.swal_limit_tray_title : 'Límite alcanzado',
+                        text: limite.msg
+                    });
                 }
 
                 // Las procesamos para que entren a la bandeja de UI
@@ -5488,7 +5529,6 @@ window.actualizarUxRembg = function() {
 };
 
 window.cargarModelosRembgSET = async function() {
-    if (!isPro) return;
     const sel = document.getElementById('rembg_model');
     if (!sel || sel.dataset.setLoaded === '1') return;
 
@@ -5574,4 +5614,196 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+});
+
+// ==============================================================================
+// --- AUTODETECCIÓN Y UX REACTIVA PARA CONTROLNET E IP-ADAPTER / FLUX REDUX ---
+// ==============================================================================
+window.ipaCatalogoComfy = {
+    ipadapter_models: [],
+    clip_vision_models: [],
+    style_models: []
+};
+
+window.cargarModelosIpAdapter = async function() {
+    const selIpa = document.getElementById('ipaModel');
+    if (!selIpa || selIpa.dataset.ipaLoaded === '1') return;
+
+    try {
+        const fd = new FormData();
+        fd.append('action', 'get_ipa_models');
+        const res = await fetch('procesar.php', { method: 'POST', body: fd });
+        const data = await res.json();
+
+        window.ipaCatalogoComfy = {
+            ipadapter_models: Array.isArray(data.ipadapter_models) ? data.ipadapter_models : [],
+            clip_vision_models: Array.isArray(data.clip_vision_models) ? data.clip_vision_models : [],
+            style_models: Array.isArray(data.style_models) ? data.style_models : []
+        };
+        selIpa.dataset.ipaLoaded = '1';
+
+        const rellenarSelect = (el, lista, prefKey, emptyLabel) => {
+            if (!el) return;
+            el.innerHTML = '';
+            if (lista.length === 0) {
+                el.add(new Option(emptyLabel, ''));
+                return;
+            }
+            lista.forEach(item => el.add(new Option(item, item)));
+            const saved = localStorage.getItem(prefKey);
+            if (saved && lista.includes(saved)) el.value = saved;
+        };
+
+        const txtEmpty = (typeof GartyLang !== 'undefined' && GartyLang.opt_no_models_found) ? GartyLang.opt_no_models_found : '-- No detectados en ComfyUI --';
+        rellenarSelect(document.getElementById('ipaModel'), window.ipaCatalogoComfy.ipadapter_models, 'pref_ipaModel', txtEmpty);
+        rellenarSelect(document.getElementById('ipaClipVision'), window.ipaCatalogoComfy.clip_vision_models, 'pref_ipaClipVision', txtEmpty);
+        rellenarSelect(document.getElementById('ipaStyleModel'), window.ipaCatalogoComfy.style_models, 'pref_ipaStyleModel', txtEmpty);
+
+        window.actualizarUxHerramientasDiT();
+    } catch (e) {
+        console.warn('No se pudieron cargar los modelos IP-Adapter/Redux desde ComfyUI:', e);
+    }
+};
+
+window.actualizarUxControlNet = function() {
+    const cnSel = document.getElementById('cnModelSelector');
+    const prepSel = document.getElementById('cnPreprocessor');
+    const unionBox = document.getElementById('cnUnionTypeBox');
+    if (!cnSel || !unionBox) return;
+
+    const modName = (cnSel.value || '').toLowerCase();
+    const prepVal = prepSel ? prepSel.value : 'none';
+    const mostrarUnion = modName.includes('union') || prepVal === 'none';
+    unionBox.classList.toggle('d-none', !mostrarUnion);
+};
+
+window.actualizarUxHerramientasDiT = function() {
+    const cat = document.getElementById('selector')?.value || '[SDXL]';
+    const modSel = document.getElementById('modelSelector');
+    const opt = (modSel && modSel.selectedIndex >= 0) ? modSel.options[modSel.selectedIndex] : null;
+    const modText = opt ? ((opt.value || '') + ' ' + (opt.text || '') + ' ' + (opt.dataset?.archivo || '')).toLowerCase() : '';
+
+    const esFlux3 = /flux[\s._-]*3/.test(modText);
+    const esFlux2 = !esFlux3 && (modText.includes('flux2') || modText.includes('flux 2') || modText.includes('klein') || modText.includes('kontext'));
+    const esFlux1 = !esFlux2 && !esFlux3 && (modText.includes('flux') || (modText.includes('chroma') && !modText.includes('zavy')));
+    const esMulticargaNativa = esFlux2 || esFlux3 || modText.includes('qwen') || modText.includes('krea2') || modText.includes('krea-2') || modText.includes('fibo') || modText.includes('minimax');
+    const esOtroDitSinIpa = modText.includes('z-image') || modText.includes('zimage') || modText.includes('sd35') || modText.includes('sd3.5') || modText.includes('hunyuan') || modText.includes('hidream') || modText.includes('anima') || modText.includes('moss') || modText.includes('ideogram');
+
+    // 1. Adaptación de IP-Adapter / Flux Redux
+    const ipaBlock = document.getElementById('ipAdapterBlock');
+    const ipaToggle = document.getElementById('ipAdapterToggle');
+    const ipaTitle = document.getElementById('ipaTitleLabel');
+    const ipaNotice = document.getElementById('ipaCompatNotice');
+    const ipaAdv = document.getElementById('ipaAdvancedControls');
+    const ipaRedux = document.getElementById('ipaReduxControls');
+    const ipaClipRow = document.getElementById('ipaClipVisionRow');
+    const ipaWeight = document.getElementById('ipaWeight');
+    const ipaWeightLbl = document.getElementById('ipaWeightLabel');
+
+    if (ipaBlock && ipaBlock.style.display !== 'none') {
+        if (esMulticargaNativa || esOtroDitSinIpa) {
+            if (ipaToggle) {
+                ipaToggle.checked = false;
+                ipaToggle.disabled = true;
+                if (typeof toggleIpAdapterUI === 'function') toggleIpAdapterUI();
+            }
+            if (ipaTitle) ipaTitle.innerText = (typeof GartyLang !== 'undefined' && GartyLang.tit_ipadapter) ? GartyLang.tit_ipadapter : 'TRANSFERENCIA DE ESTILO (IP-Adapter)';
+ 			if (ipaNotice) {
+				const msgMulti = (typeof GartyLang !== 'undefined' && GartyLang.ipa_notice_multitray)
+					? GartyLang.ipa_notice_multitray
+					: 'Este modelo admite referencias visuales directamente desde la <b>Bandeja Multicarga</b> superior (no requiere IP-Adapter).';
+				const msgDit = (typeof GartyLang !== 'undefined' && GartyLang.ipa_notice_unsupported)
+					? GartyLang.ipa_notice_unsupported
+					: 'Este modelo DiT no admite IP-Adapter ni Flux Redux.';
+				ipaNotice.innerHTML = `<span style="color: rgba(110, 223, 246, 0.60);"><i class="bi bi-info-circle me-1"></i> ${esMulticargaNativa ? msgMulti : msgDit}</span>`;
+				ipaNotice.classList.remove('d-none');
+			}	
+        } else {
+            if (ipaToggle) ipaToggle.disabled = false;
+            if (ipaNotice) ipaNotice.classList.add('d-none');
+
+            if (esFlux1) {
+                if (ipaTitle) ipaTitle.innerText = (typeof GartyLang !== 'undefined' && GartyLang.tit_flux_redux) ? GartyLang.tit_flux_redux : 'TRANSFERENCIA DE ESTILO (FLUX Redux)';
+                if (ipaAdv) ipaAdv.classList.add('d-none');
+                if (ipaRedux) ipaRedux.classList.remove('d-none');
+                if (ipaClipRow) ipaClipRow.classList.remove('d-none');
+                if (ipaWeight) {
+                    ipaWeight.max = '1.0';
+                    if (parseFloat(ipaWeight.value) > 1.0) {
+                        ipaWeight.value = '0.65';
+                        if (ipaWeightLbl) ipaWeightLbl.innerText = '0.65';
+                    }
+                }
+                const selClip = document.getElementById('ipaClipVision');
+                if (selClip && !localStorage.getItem('pref_ipaClipVision')) {
+                    const sigOpt = Array.from(selClip.options).find(o => o.value.toLowerCase().includes('sigclip'));
+                    if (sigOpt) selClip.value = sigOpt.value;
+                }
+            } else {
+                if (ipaTitle) ipaTitle.innerText = (typeof GartyLang !== 'undefined' && GartyLang.tit_ipadapter) ? GartyLang.tit_ipadapter : 'TRANSFERENCIA DE ESTILO (IP-Adapter)';
+                if (ipaAdv) ipaAdv.classList.remove('d-none');
+                if (ipaRedux) ipaRedux.classList.add('d-none');
+                if (ipaClipRow) ipaClipRow.classList.remove('d-none');
+                if (ipaWeight) ipaWeight.max = '2.0';
+
+                const selIpa = document.getElementById('ipaModel');
+                if (selIpa && !localStorage.getItem('pref_ipaModel')) {
+                    const tokenCat = (cat === '[SD15]') ? 'sd15' : 'sdxl';
+                    const matchOpt = Array.from(selIpa.options).find(o => o.value.toLowerCase().includes(tokenCat));
+                    if (matchOpt) selIpa.value = matchOpt.value;
+                }
+                const selClip = document.getElementById('ipaClipVision');
+                if (selClip && !localStorage.getItem('pref_ipaClipVision')) {
+                    const vithOpt = Array.from(selClip.options).find(o => o.value.toLowerCase().includes('vit-h'));
+                    if (vithOpt) selClip.value = vithOpt.value;
+                }
+            }
+        }
+    }
+
+    // 2. Adaptación de ControlNet
+    const cnBlock = document.getElementById('controlNetBlock');
+    const cnToggle = document.getElementById('controlNetToggle');
+    const cnNotice = document.getElementById('cnCompatNotice');
+    if (cnBlock && cnBlock.style.display !== 'none') {
+        const cnNoSoportado = modText.includes('minimax') || modText.includes('ideogram') || modText.includes('fibo') || esFlux2 || esFlux3;
+        if (cnNoSoportado) {
+            if (cnToggle) {
+                cnToggle.checked = false;
+                cnToggle.disabled = true;
+                if (typeof toggleControlNetUI === 'function') toggleControlNetUI();
+            }
+			if (cnNotice) {
+				const msgCnNo = (typeof GartyLang !== 'undefined' && GartyLang.cn_notice_unsupported)
+					? GartyLang.cn_notice_unsupported
+					: 'Este modelo utiliza condicionamiento multimodal propio y no admite nodos ControlNet externos.';
+				cnNotice.innerHTML = `<span style="color: rgba(255, 218, 106, 0.60);"><i class="bi bi-exclamation-triangle me-1"></i> ${msgCnNo}</span>`;
+				cnNotice.classList.remove('d-none');
+			}
+        } else {
+            if (cnToggle) cnToggle.disabled = false;
+            if (cnNotice) cnNotice.classList.add('d-none');
+            window.actualizarUxControlNet();
+        }
+    }
+	
+	// 3. Adaptación de Inpaint Clásico vs Máscara Nativa DiT
+    const isLamaActive = Boolean(document.getElementById('toggleLamaMode')?.checked);
+    const classicCols = document.querySelectorAll('.inpaint-classic-only');
+    const ditMaskNotice = document.getElementById('inpaintDiTNotice');
+    if (!isLamaActive) {
+        classicCols.forEach(el => el.classList.toggle('d-none', esMulticargaNativa));
+        if (ditMaskNotice) ditMaskNotice.classList.toggle('d-none', !esMulticargaNativa);
+    }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+    window.cargarModelosIpAdapter();
+    const modSel = document.getElementById('modelSelector');
+    if (modSel) {
+        modSel.addEventListener('change', () => {
+            setTimeout(window.actualizarUxHerramientasDiT, 50);
+        });
+    }
+    setTimeout(window.actualizarUxHerramientasDiT, 250);
 });

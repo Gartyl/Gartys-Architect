@@ -1,7 +1,7 @@
 <?php require_once 'includes/core/init.php'; ?>
 
 <!-- ======================================================= -->
-<!-- Versión - V. 1.0.0 -->
+<!-- Versión - V. 1.2.4 -->
 <!-- byGarty - R.A.G. -->
 <!-- ======================================================= -->
 
@@ -95,20 +95,15 @@
                             </div>
                             
                             <div id="proToolsContainer" class="d-none mt-3 pt-3 border-top border-secondary" style="border-color: rgba(255, 193, 7, 0.2) !important;">
-                                
-                                <!-- Herramientas Incluidas en Free (ControlNet, ADetailer y Upscale Clásico) -->
                                 <?php include 'includes/components/panel_controlnet.php'; ?>
                                 <?php include 'includes/components/panel_adetailer.php'; ?>
                                 <?php include 'includes/components/panel_upscaler.php'; ?>
-
-                                <!-- Suite FX Neurales & Audio (Exclusivo PRO) -->
                                 <?php include 'includes/components/panel_ipadapter.php'; ?>
                                 <?php include 'includes/components/panel_reactor.php'; ?>
                                 <?php include 'includes/components/panel_rembg.php'; ?>
                                 <?php include 'includes/components/panel_ddcolor.php'; ?>
                                 <?php include 'includes/components/panel_iclight.php'; ?>
                                 <?php include 'includes/components/panel_audio.php'; ?>
-
                             </div>
                         </div>
 
@@ -166,7 +161,6 @@
     const APP_ENV = {
         userRole: '<?= $user_rol ?>',
         isAvanzado: true,
-        isPro: <?= $is_pro ? 'true' : 'false' ?>,
         isAdmin: <?= $is_admin ? 'true' : 'false' ?>,
         lang: '<?= strtolower($lang) ?>'
     };

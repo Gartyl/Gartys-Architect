@@ -9,28 +9,11 @@
 function toggleAudioUI() {
     const toggle = document.getElementById('audioToggle');
     const ui = document.getElementById('audioUI');
-    const indicator = document.getElementById('proActiveIndicator');
-    
+
     if (toggle && ui) {
-        if (toggle.checked) {
-            ui.classList.remove('d-none');
-            // Si el usuario activa audio pero no es pro (por manipulación de DOM), revertir
-            if (typeof APP_ENV !== 'undefined' && !APP_ENV.isPro && !APP_ENV.isAdmin && currentUserRole !== 'pro') {
-                toggle.checked = false;
-                ui.classList.add('d-none');
-                SwalDark.fire({ 
-                    icon: 'warning', 
-                    title: GartyLang.audio_attn_title || 'Atención', 
-                    text: GartyLang.err_pro_only || 'Módulo exclusivo para usuarios Pro.' 
-                });
-                return;
-            }
-        } else {
-            ui.classList.add('d-none');
-        }
+        ui.classList.toggle('d-none', !toggle.checked);
     }
-    
-    // Disparar evento para que el monitor pro de index.php se actualice
+
     if (typeof updateProIndicator === 'function') {
         updateProIndicator();
     }
@@ -309,9 +292,6 @@ function getActiveAudioConfig() {
 // ============================================================================
 
 window.cargarVocesGuardadas = async function() {
-    const esPro = typeof APP_ENV !== 'undefined' && (APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin');
-    if (!esPro) return;
-
     const select = document.getElementById('ttsSavedVoices');
     if (!select) return;
 
@@ -324,11 +304,12 @@ window.cargarVocesGuardadas = async function() {
         if (data.success && data.voces) {
             const optTemp = typeof GartyLang !== 'undefined' && GartyLang.opt_voz_temporal ? GartyLang.opt_voz_temporal : '-- Subir audio temporal --';
             let optionsHTML = `<option value="" data-text="">${optTemp}</option>`;
-            
+
             data.voces.forEach(v => {
-                optionsHTML += `<option value="${v.id}" data-path="${v.ref_audio_path}" data-text="${v.ref_text}">${v.nombre_voz}</option>`;
+                const safeText = String(v.ref_text || '').replace(/"/g, '&quot;');
+                optionsHTML += `<option value="${v.id}" data-path="${v.ref_audio_path}" data-text="${safeText}">${v.nombre_voz}</option>`;
             });
-            
+
             select.innerHTML = optionsHTML;
         }
     } catch (e) {
@@ -423,39 +404,37 @@ window.guardarModeloVoz = async function() {
     btn.disabled = true;
 
     try {
-        // Convertir el File temporal actual a Base64 para guardarlo en la DB de forma segura
-        const reader = new FileReader();
-        reader.readAsDataURL(currentAudioRefFile);
-        reader.onload = async function () {
-            const base64Audio = reader.result;
-            
-            const fd = new FormData(); 
-            fd.append('action', 'guardar_voz'); 
-            fd.append('nombre_voz', voiceName); 
-            fd.append('ref_text', refText);
-            fd.append('audio_data', base64Audio);
+        const base64Audio = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('Error leyendo el archivo de audio.'));
+            reader.readAsDataURL(currentAudioRefFile);
+        });
 
-            const res = await fetch('procesar.php', { method: 'POST', body: fd });
-            const data = await res.json();
-            
-            if (data.error) throw new Error(data.error);
-            
-            if (data.success) {
-                const msgSaved = typeof GartyLang !== 'undefined' && GartyLang.msg_voice_saved ? GartyLang.msg_voice_saved : 'Voz guardada';
-                SwalDark.fire({ toast: true, position: 'top-end', icon: 'success', title: msgSaved, showConfirmButton: false, timer: 2000 });
-                nameInput.value = ''; 
-                toggleSaveVoiceForm();
-                
-                // Recargar lista
-                await cargarVocesGuardadas();
-            }
-        };
-    } catch (e) { 
+        const fd = new FormData();
+        fd.append('action', 'guardar_voz');
+        fd.append('nombre_voz', voiceName);
+        fd.append('ref_text', refText);
+        fd.append('audio_data', base64Audio);
+
+        const res = await fetch('procesar.php', { method: 'POST', body: fd });
+        const data = await res.json();
+
+        if (data.error) throw new Error(data.error);
+
+        if (data.success) {
+            const msgSaved = typeof GartyLang !== 'undefined' && GartyLang.msg_voice_saved ? GartyLang.msg_voice_saved : 'Voz guardada';
+            SwalDark.fire({ toast: true, position: 'top-end', icon: 'success', title: msgSaved, showConfirmButton: false, timer: 2000 });
+            nameInput.value = '';
+            toggleSaveVoiceForm();
+            await cargarVocesGuardadas();
+        }
+    } catch (e) {
         const errTitle = typeof GartyLang !== 'undefined' && GartyLang.swal_err_title ? GartyLang.swal_err_title : 'Error';
-        SwalDark.fire({ icon: 'error', title: errTitle, text: e.message }); 
-    } finally { 
-        btn.innerHTML = originalBtnHtml; 
-        btn.disabled = false; 
+        SwalDark.fire({ icon: 'error', title: errTitle, text: e.message });
+    } finally {
+        btn.innerHTML = originalBtnHtml;
+        btn.disabled = false;
     }
 };
 
@@ -566,15 +545,21 @@ window.optimizarPromptMusicalIA = async function() {
 // --- PUENTE DIRECTO: ENVIAR VÍDEO GENERADO A HUNYUAN FOLEY EN 1 CLIC ---
 // ============================================================================
 window.enviarVideoAFoley = async function(mediaSrc) {
-	const esPro = typeof APP_ENV !== 'undefined' && (APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin');
-	 if (!esPro) {
-		 SwalDark.fire({ icon: 'info', title: 'PRO', text: GartyLang.err_pro_audio || 'El módulo de Audio Pro y Foley es exclusivo para usuarios PRO.' });
-		 return;
-	 }
     if (!mediaSrc) return;
     if (typeof enviarImagenA === 'function') {
         await enviarImagenA(mediaSrc, 'principal');
     }
+
+    const proCont = document.getElementById('proToolsContainer');
+    if (proCont && proCont.classList.contains('d-none')) {
+        proCont.classList.remove('d-none');
+        const chev = document.getElementById('proChevron');
+        if (chev) {
+            chev.classList.remove('bi-chevron-down');
+            chev.classList.add('bi-chevron-up');
+        }
+    }
+
     const audioToggle = document.getElementById('audioToggle');
     if (audioToggle && !audioToggle.checked) {
         audioToggle.checked = true;

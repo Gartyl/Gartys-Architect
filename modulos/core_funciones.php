@@ -3,13 +3,9 @@
 // --- CORE FUNCIONES: SEGURIDAD, PARCHES BBDD Y HERRAMIENTAS GLOBALES ---
 // ==============================================================================
 
-$user_id = $_SESSION['user_id'];
-$user_rol = $_SESSION['rol'] ?? 'free';
-
-// Asignación de Roles Unificada
+$user_id  = $_SESSION['user_id'] ?? 0;
+$user_rol = $_SESSION['rol'] ?? 'usuario';
 $is_admin = ($user_rol === 'admin');
-$is_pro   = ($user_rol === 'pro' || $user_rol === 'admin'); 
-$is_free  = ($user_rol === 'free');
 
 // --- HERRAMIENTAS GLOBALES ---
 function filter_admin_folders($list) {
@@ -62,7 +58,7 @@ function cargarWorkflowJSON($ruta_archivo, $reemplazos) {
     return $workflow_decodificado;
 }
 
-function process_dynamic_prompts($text, $depth = 0) {
+function process_dynamic_prompts($text, $depth = 0, &$cache_elegidos = []) {
     if ($depth > 10 || empty($text)) return $text;
 
     $texto_inicial = $text;
@@ -76,13 +72,24 @@ function process_dynamic_prompts($text, $depth = 0) {
         return trim($options[array_rand($options)]);
     }, $text);
 
-    // 2. Wildcards externos __ruta/wildcard__ (admite espacios y símbolos como &)
+    // 2. Wildcards externos __ruta/wildcard__ (mismo valor si se repite; usa __!ruta/wildcard__ para forzar sorteo distinto)
     $cache_opciones = [];
-    $text = preg_replace_callback('/__([^_\r\n{}](?:[^\r\n{}]*?[^_\r\n{}])?)__/', function($m) use ($wildcards_dir_local, $comfy_wildcards_dir, &$cache_opciones) {
+    $text = preg_replace_callback('/__([^_\r\n{}](?:[^\r\n{}]*?[^_\r\n{}])?)__/', function($m) use ($wildcards_dir_local, $comfy_wildcards_dir, &$cache_opciones, &$cache_elegidos) {
         $wildcard = $m[1];
+        $forzar_nuevo = false;
+        if (str_starts_with($wildcard, '!')) {
+            $forzar_nuevo = true;
+            $wildcard = substr($wildcard, 1);
+        }
+
         $wildcard_limpio = trim(str_replace('\\', '/', $wildcard), '/');
         if ($wildcard_limpio === '' || strpos($wildcard_limpio, '..') !== false) {
             return $m[0];
+        }
+
+        // Si ya salió elegido en este prompt y no se fuerza nuevo sorteo, reutilizamos el mismo
+        if (!$forzar_nuevo && isset($cache_elegidos[$wildcard_limpio])) {
+            return $cache_elegidos[$wildcard_limpio];
         }
 
         if (!isset($cache_opciones[$wildcard_limpio])) {
@@ -198,12 +205,18 @@ function process_dynamic_prompts($text, $depth = 0) {
         }
 
         $pool = $cache_opciones[$wildcard_limpio];
-        return !empty($pool) ? $pool[array_rand($pool)] : $m[0];
+        if (empty($pool)) return $m[0];
+
+        $elegido = $pool[array_rand($pool)];
+        if (!$forzar_nuevo) {
+            $cache_elegidos[$wildcard_limpio] = $elegido;
+        }
+        return $elegido;
     }, $text);
 
-    // 3. Recursión solo si hubo algún reemplazo real (evita bucles infinitos con wildcards inexistentes)
+    // 3. Recursión solo si hubo algún reemplazo real (manteniendo los valores fijados)
     if ($text !== $texto_inicial && (preg_match('/\{[^{}]*\}/', $text) || preg_match('/__[^_\r\n{}]+__/', $text))) {
-        $text = process_dynamic_prompts($text, $depth + 1);
+        $text = process_dynamic_prompts($text, $depth + 1, $cache_elegidos);
     }
 
     return preg_replace('/\s+/', ' ', $text);

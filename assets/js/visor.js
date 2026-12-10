@@ -247,7 +247,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Clic y Arrastrar para Desplazamiento (Pan)
         modalComp.addEventListener('mousedown', (e) => {
-            if (e.target.id === 'compareSlider') return;
+            if (e.target.id === 'compareSlider' || e.target.closest('button, input, .btn-close, .modal-header')) return;
             e.preventDefault();
             isCompPanning = true;
             startCompX = e.clientX - compPanX;

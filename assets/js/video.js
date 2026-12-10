@@ -5,12 +5,6 @@
 let listaVideosFusion = [];
 let currentVideoUploadBase64 = null;
 
-function esUsuarioProVideo() {
-    return typeof APP_ENV !== 'undefined' && Boolean(
-        APP_ENV.isPro || APP_ENV.isAdmin || APP_ENV.userRole === 'pro' || APP_ENV.userRole === 'admin'
-    );
-}
-
 // --- CALCULADORA INTELIGENTE DE FRAMES POR FRAGMENTO (BBDD + FALLBACK POR MODELO Y RESOLUCIÓN) ---
 window.obtenerLimiteFramesVideo = function() {
     // 1. Detectar la resolución real de vídeo en la interfaz (cajas vidWidth/vidHeight o selector video_aspect_ratio)
@@ -87,10 +81,6 @@ window.obtenerLimiteFramesVideo = function() {
 
 // --- MOTOR AUTOREGRESIVO JS (EL DIRECTOR DE ORQUESTA DE FRAMES) ---
 async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesOverride = null) {
-	if (!esUsuarioProVideo()) {
-		SwalDark.fire({ icon: 'info', title: 'PRO', text: (typeof GartyLang !== 'undefined' && GartyLang.err_pro_video) ? GartyLang.err_pro_video : 'El Estudio de Vídeo es exclusivo para usuarios PRO.' });
-		return;
-	}
     const framesPorTramo = maxFramesOverride || (typeof window.obtenerLimiteFramesVideo === 'function' ? window.obtenerLimiteFramesVideo() : 121); 
     const totalTramos = Math.ceil(totalFramesPeticion / framesPorTramo);
     let tramosNombres = [];
@@ -293,18 +283,24 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
 
 function clearVideoUpload() {
     currentVideoUploadBase64 = null;
-    document.getElementById('imageInput').value = "";
-    document.getElementById('imgPreviewContainer').style.display = 'none';
-    document.getElementById('imgPreviewContainer').innerHTML = "";
+    window.currentVideoBase64 = null;
+    const inp = document.getElementById('imageInput');
+    if (inp) inp.value = "";
+    const vidBadge = document.getElementById('videoBadge');
+    if (vidBadge) vidBadge.remove();
+    const vidFrame = document.getElementById('videoFramePreview');
+    if (vidFrame) vidFrame.remove();
+    const container = document.getElementById('imgPreviewContainer');
+    if (container && container.querySelectorAll('.badge').length === 0) {
+        const visor = document.getElementById('visorEdicionContainer');
+        if (!visor || visor.style.display === 'none') {
+            container.style.display = 'none';
+        }
+    }
 }
 
 // 1. Marca/Desmarca vídeos de la galería
 function toggleVideoFusion(nombreArchivo, estaMarcado) {
-	if (!esUsuarioProVideo()) {
-		document.querySelectorAll('.merge-checkbox').forEach(cb => cb.checked = false);
-		SwalDark.fire({ icon: 'info', title: 'PRO', text: (typeof GartyLang !== 'undefined' && GartyLang.err_pro_video) ? GartyLang.err_pro_video : 'El Estudio de Vídeo y la Mesa de Mezclas son exclusivos para usuarios PRO.' });
-		return;
-	}
     let nombreLimpio = nombreArchivo.includes('/') ? nombreArchivo.split('/').pop() : nombreArchivo;
     
     if (estaMarcado) {
@@ -317,11 +313,6 @@ function toggleVideoFusion(nombreArchivo, estaMarcado) {
 
 // 2. Sube un vídeo de tu disco duro directamente a la lista de fusión
 async function subirExternoParaFusion(input) {
-	if (!esUsuarioProVideo()) {
-		if (input) input.value = "";
-		SwalDark.fire({ icon: 'info', title: 'PRO', text: (typeof GartyLang !== 'undefined' && GartyLang.err_pro_video) ? GartyLang.err_pro_video : 'El Estudio de Vídeo y la Mesa de Mezclas son exclusivos para usuarios PRO.' });
-		return;
-	}
     if (!input.files || input.files.length === 0) return;
     
     let fd = new FormData();
@@ -361,10 +352,6 @@ function actualizarBarraFusion() {
 
 // 4. El botón mágico que manda la orden a FFMPEG
 async function ejecutarMesaDeMezclas() {
-	if (!esUsuarioProVideo()) {
-		SwalDark.fire({ icon: 'info', title: 'PRO', text: (typeof GartyLang !== 'undefined' && GartyLang.err_pro_video) ? GartyLang.err_pro_video : 'El Estudio de Vídeo y la Mesa de Mezclas son exclusivos para usuarios PRO.' });
-		return;
-	}
     if (listaVideosFusion.length < 2) {
         SwalDark.fire({icon: 'warning', title: GartyLang.swal_warn_vid_title, text: GartyLang.swal_warn_vid_req});
         return;

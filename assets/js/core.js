@@ -132,11 +132,15 @@ document.addEventListener('keydown', function(e) {
     
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
+        const gpuDirectBtn = document.getElementById('gpuDirectBtn');
         const gpuBtn = document.getElementById('gpuBtn');
         const submitBtn = document.getElementById('submitBtn');
-        if (gpuBtn && !gpuBtn.classList.contains('d-none') && !gpuBtn.disabled) {
+
+        if (gpuDirectBtn && !gpuDirectBtn.classList.contains('d-none') && !gpuDirectBtn.disabled) {
+            gpuDirectBtn.click();
+        } else if (gpuBtn && !gpuBtn.classList.contains('d-none') && !gpuBtn.disabled) {
             gpuBtn.click();
-        } else if (submitBtn && !submitBtn.disabled) {
+        } else if (submitBtn && !submitBtn.classList.contains('d-none') && !submitBtn.disabled) {
             submitBtn.click();
         }
     }
@@ -157,22 +161,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof cargarDatosImagen === 'function') cargarDatosImagen(idParaReutilizar);
         }, 500);
     }
-});
-
-// Botón de limpiar UI (Mantenido intacto)
-document.getElementById('clearBtn')?.addEventListener('click', function(event) {
-    event.preventDefault();
-    try {
-        let selector = document.getElementById('selector');
-        if (selector) {
-            sessionStorage.setItem('selectorGuardado', selector.value);
-        } else {
-            console.warn(typeof GartyLang !== 'undefined' ? GartyLang.log_warn_selector : 'Aviso: No se encontró selector');
-        }
-    } catch (error) {
-        console.error(typeof GartyLang !== 'undefined' ? GartyLang.log_err_selector : 'Error guardar selector:', error);
-    }
-    window.location.href = window.location.pathname;
 });
 
 // ==============================================================================

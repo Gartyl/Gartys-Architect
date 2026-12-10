@@ -7,20 +7,22 @@
             <input class="form-check-input pref-track" style="cursor: pointer;" type="checkbox" id="controlNetToggle" onchange="toggleControlNetUI()">
         </div>
     </div>
-    
+
+    <div id="cnCompatNotice" class="alert alert-warning py-2 px-3 mt-2 mb-0 small d-none" style="background: rgba(255, 193, 7, 0.12); border-color: rgba(255, 193, 7, 0.35);"></div>
+
     <div id="controlNetUI" class="d-none mt-3 text-center">
         <div class="row g-2 mb-2 text-start">
             <div class="col-md-6">
                 <label class="small text-secondary fw-bold"><?= __('tit_preproc') ?></label>
-                <select class="form-select form-select-sm pref-track" id="cnPreprocessor" onchange="toggleDWPoseUI()">
+                <select class="form-select form-select-sm pref-track" id="cnPreprocessor" onchange="toggleDWPoseUI(); if(typeof actualizarUxControlNet === 'function') actualizarUxControlNet();">
                     <option value="none" selected><?= __('cn_prep_none') ?></option>
                     <option value="CannyEdgePreprocessor"><?= __('cn_prep_canny') ?></option>
                     <option value="LineArtPreprocessor"><?= __('cn_prep_lineart') ?></option>
                     <option value="DepthAnythingV2Preprocessor"><?= __('cn_prep_depth') ?></option>
                     <option value="DWPreprocessor"><?= __('cn_prep_pose') ?? 'DW Pose (Esqueleto)' ?></option>
                 </select>
-                
-                <!-- Panel exclusivo para DW Pose (Oculto por defecto) -->
+
+                <!-- Panel exclusivo para DW Pose -->
                 <div id="dwPosePanel" class="mt-2 p-2 border border-success rounded d-none" style="background: rgba(46, 160, 67, 0.1);">
                     <label class="small text-success fw-bold d-block mb-1" style="font-size: 0.75rem;">
                         <i class="bi bi-person-bounding-box"></i> <?= __('lbl_dwpose_opts') ?>
@@ -40,17 +42,16 @@
                         </div>
                     </div>
                 </div>
-                <!-- FIN Panel DW Pose -->
             </div>
-            
+
             <div class="col-md-6">
                 <label class="small text-secondary fw-bold"><?= __('tit_mod_ctrlnet') ?></label>
-                <select class="form-select form-select-sm pref-track" id="cnModelSelector">
+                <select class="form-select form-select-sm pref-track" id="cnModelSelector" onchange="if(typeof actualizarUxControlNet === 'function') actualizarUxControlNet();">
                     <option value=""><?= __('opt_loading_models') ?></option>
                 </select>
             </div>
         </div>
-        
+
         <div class="d-flex gap-2 mb-2 w-100">
             <button type="button" class="btn btn-sm btn-outline-success flex-grow-1" onclick="document.getElementById('cnInput').click()">
                 <i class="bi bi-upload"></i> <?= __('btn_subirmreferencia') ?>
@@ -60,14 +61,20 @@
             </button>
         </div>
         <input type="file" id="cnInput" accept="image/*" class="d-none">
-        
+
         <div class="row g-2 mt-2 text-start">
-            <div class="col-md-12">
-                <label class="small text-secondary fw-bold"><?= __('tit_mod_ctrl') ?></label>
-                <select class="form-select form-select-sm bg-dark text-light border-success pref-track" id="cnMode">
-                    <option value="Balanced"><?= __('cn_mode_bal') ?></option>
-                    <option value="My prompt is more important"><?= __('cn_mode_prompt') ?></option>
-                    <option value="ControlNet is more important"><?= __('cn_mode_cn') ?></option>
+            <div class="col-md-12 d-none" id="cnUnionTypeBox">
+                <label class="small text-secondary fw-bold"><?= __('tit_cn_union_type') ?? 'Tipo ControlNet Union (SDXL / Flux)' ?></label>
+                <select class="form-select form-select-sm bg-dark text-light border-success pref-track" id="cnUnionType">
+                    <option value="auto" selected><?= __('cn_union_auto') ?? 'Automático (según preprocesador)' ?></option>
+                    <option value="canny/lineart/anime_lineart/mlsd">Canny / LineArt / MLSD</option>
+                    <option value="depth">Depth (Profundidad)</option>
+                    <option value="openpose">OpenPose / DWPose</option>
+                    <option value="hed/pidi/scribble/ted">SoftEdge / HED / Scribble</option>
+                    <option value="normal">Normal Map</option>
+                    <option value="segment">Segmentación</option>
+                    <option value="tile">Tile / Super-Resolución</option>
+                    <option value="repaint">Repaint / Inpaint</option>
                 </select>
             </div>
             <div class="col-md-4">
@@ -83,7 +90,7 @@
                 <input type="range" class="form-range pref-track" id="cnEnd" min="0.0" max="1.0" step="0.05" value="1.0" oninput="document.getElementById('cnEndLabel').innerText = this.value;">
             </div>
         </div>
-        
+
         <div id="cnPreviewContainer" class="d-none mt-2">
             <img id="cnPreview" src="" class="img-fluid rounded border border-success shadow-sm" style="max-height: 120px;">
             <div class="mt-2 d-flex gap-2">
@@ -98,18 +105,14 @@
     </div>
 </div>
 
-<!-- Script para animar la visibilidad del sub-panel -->
 <script>
     function toggleDWPoseUI() {
-        const preproc = document.getElementById('cnPreprocessor').value;
+        const preproc = document.getElementById('cnPreprocessor')?.value;
         const dwPanel = document.getElementById('dwPosePanel');
-        if (preproc === 'DWPreprocessor') {
-            dwPanel.classList.remove('d-none');
-        } else {
-            dwPanel.classList.add('d-none');
-        }
+        if (!dwPanel) return;
+        dwPanel.classList.toggle('d-none', preproc !== 'DWPreprocessor');
     }
-    
+
     document.addEventListener('DOMContentLoaded', () => {
         toggleDWPoseUI();
     });

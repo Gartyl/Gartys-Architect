@@ -7,9 +7,6 @@ if (!isset($action)) {
 if (!isset($is_admin)) {
     $is_admin = isset($_SESSION['rol']) && $_SESSION['rol'] === 'admin';
 }
-if (!isset($is_pro)) {
-    $is_pro = $is_admin || (isset($_SESSION['rol']) && in_array($_SESSION['rol'], ['pro', 'avanzado']));
-}
 
 // Y por si acaso no estuviera cargada la configuración local (para poder leer APP_VERSION):
 if (!defined('APP_VERSION')) {
@@ -67,13 +64,13 @@ if (!function_exists('calcularHashAutoV2Modelo')) {
     }
 }
 // ==============================================================================
-// --- MÓDULO ADMIN: GESTIÓN BBDD, DESCARGAS, LICENCIA E IDIOMAS ---
+// --- MÓDULO ADMIN: GESTIÓN BBDD, DESCARGAS E IDIOMAS ---
 // ==============================================================================
 
 if ($action === 'descargar_civitai') {
-    if (!$is_pro || (defined('APP_MODE') && APP_MODE === 'servidor' && !$is_admin)) {
-    die(json_encode(['error' => __('err_pro_only') ?? 'El descargador integrado de Civitai es exclusivo para usuarios PRO.']));
-	}
+    if (defined('APP_MODE') && APP_MODE === 'servidor' && !$is_admin) {
+        die(json_encode(['error' => __('err_unauthorized') ?? 'No tienes permisos para realizar esta acción.']));
+    }
 
     $url = trim($_POST['url'] ?? '');
     $nombre_visual = trim($_POST['nombre_visual'] ?? '');
@@ -657,6 +654,7 @@ if ($action === 'delete_modelo_bd') {
                         $posibles_rutas = [
                             $base_dir . DIRECTORY_SEPARATOR . 'checkpoints' . DIRECTORY_SEPARATOR . $nombre_archivo,
                             $base_dir . DIRECTORY_SEPARATOR . 'unet' . DIRECTORY_SEPARATOR . $nombre_archivo,
+                            $base_dir . DIRECTORY_SEPARATOR . 'diffusion_models' . DIRECTORY_SEPARATOR . $nombre_archivo,
                             $base_dir . DIRECTORY_SEPARATOR . 'loras' . DIRECTORY_SEPARATOR . $nombre_archivo,
                             $base_dir . DIRECTORY_SEPARATOR . $nombre_archivo
                         ];
@@ -712,13 +710,6 @@ if ($action === 'get_prompts_bd') {
 }
 
 if ($action === 'save_prompt_bd') {
-    // --- FRENO DE SEGURIDAD PARA USUARIOS FREE ---
-    if (!$is_pro && in_array($_POST['tipo'], ['seed_video', 'estilo_video'])) {
-        echo json_encode(['error' => __('err_pro_only') ?? 'Esta función es exclusiva para la versión Pro.']);
-        exit();
-    }
-    // ---------------------------------------------
-    
     try {
         try { $pdo->query("SELECT parametros FROM personalidades_prompts LIMIT 1"); } catch (Exception $e) { $pdo->exec("ALTER TABLE personalidades_prompts ADD COLUMN parametros TEXT DEFAULT NULL AFTER idioma"); }
         $pdo->prepare("INSERT INTO personalidades_prompts (titulo, tipo, idioma, parametros, prompt_texto, activo) VALUES (?, ?, ?, ?, ?, 1)")->execute([$_POST['titulo'], $_POST['tipo'], $_POST['idioma'], $_POST['parametros'], $_POST['prompt_texto']]);
@@ -728,13 +719,6 @@ if ($action === 'save_prompt_bd') {
 }
 
 if ($action === 'update_prompt_bd') {
-    // --- FRENO DE SEGURIDAD PARA USUARIOS FREE ---
-    if (!$is_pro && in_array($_POST['tipo'], ['seed_video', 'estilo_video'])) {
-        echo json_encode(['error' => __('err_pro_only') ?? 'Esta función es exclusiva para la versión Pro.']);
-        exit();
-    }
-    // ---------------------------------------------
-    
     try {
         $pdo->prepare("UPDATE personalidades_prompts SET tipo = ?, idioma = ?, titulo = ?, parametros = ?, prompt_texto = ? WHERE id = ?")->execute([$_POST['tipo'], $_POST['idioma'], $_POST['titulo'], $_POST['parametros'], $_POST['prompt_texto'], $_POST['id']]);
         echo json_encode(['success' => true]);

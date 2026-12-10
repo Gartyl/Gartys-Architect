@@ -77,13 +77,21 @@ async function savePersonalPreset() {
     const posPrompt = posContentEl ? posContentEl.innerText.trim() : '';
     const negPrompt = negContentEl ? negContentEl.innerText.trim() : '';
 
+    const catActual = document.getElementById('selector') ? document.getElementById('selector').value : '';
     let width = 1024, height = 1024;
-    const aspectEl = document.getElementById('aspectRatio');
-    if (aspectEl && aspectEl.value) {
-        const parts = aspectEl.value.split('x');
-        if(parts.length === 2) {
-            width = parseInt(parts[0]);
-            height = parseInt(parts[1]);
+    const wEl = document.getElementById(catActual === '[VIDEO]' ? 'vidWidth' : 'imgWidth');
+    const hEl = document.getElementById(catActual === '[VIDEO]' ? 'vidHeight' : 'imgHeight');
+    if (wEl && hEl && parseInt(wEl.value) > 0 && parseInt(hEl.value) > 0) {
+        width = parseInt(wEl.value);
+        height = parseInt(hEl.value);
+    } else {
+        const aspectEl = document.getElementById('aspectRatio');
+        if (aspectEl && aspectEl.value) {
+            const parts = aspectEl.value.split('x');
+            if (parts.length === 2) {
+                width = parseInt(parts[0]);
+                height = parseInt(parts[1]);
+            }
         }
     }
 
@@ -151,31 +159,15 @@ function loadPersonalPreset() {
 
     const config = personalPresetsData[presetName];
 
-    // --- NUEVO SISTEMA DE CAMBIO DE CATEGORÍA ---
+    // --- CAMBIO DE CATEGORÍA ---
     const currentCategory = document.getElementById('selector') ? document.getElementById('selector').value : '';
     const targetCategory = config.categoria || currentCategory;
-	
-	const mainSelector = document.getElementById('selector');
-    if (mainSelector && targetCategory) {
-        const targetOpt = Array.from(mainSelector.options).find(opt => opt.value === targetCategory);
-        if (targetOpt && targetOpt.disabled) {
-            SwalDark.fire({
-                icon: 'info',
-                title: 'PRO',
-                text: (typeof GartyLang !== 'undefined' && GartyLang.err_pro_video)
-                    ? GartyLang.err_pro_video
-                    : 'Este preset pertenece a una categoría exclusiva para usuarios PRO.'
-            });
-            return;
-        }
-    }
 
-    // Si el preset pertenece a una categoría distinta a la que estamos viendo:
     if (targetCategory && targetCategory !== currentCategory) {
         const mainSelector = document.getElementById('selector');
         if (mainSelector) {
             mainSelector.value = targetCategory;
-            mainSelector.dispatchEvent(new Event('change')); // Disparamos el "borrón" oficial de la UI
+            mainSelector.dispatchEvent(new Event('change'));
         }
     }
 
@@ -219,19 +211,27 @@ function loadPersonalPreset() {
         }
 
         const modSel = document.getElementById('modelSelector');
-        if (modSel && config.modelo) {
-            let modelExists = Array.from(modSel.options).some(opt => !opt.disabled && opt.value === config.modelo);
-            if (modelExists) modSel.value = config.modelo;
-        }
+      if (modSel && config.modelo) {
+          let modelExists = Array.from(modSel.options).some(opt => !opt.disabled && opt.value === config.modelo);
+          if (modelExists) modSel.value = config.modelo;
+      }
+      if (typeof window.actualizarUxHerramientasDiT === 'function') window.actualizarUxHerramientasDiT();
 
         if (config.width && config.height) {
-            const aspectStr = `${config.width}x${config.height}`;
-            const aspectEl = document.getElementById('aspectRatio');
-            if (aspectEl) {
-                let aspectExists = Array.from(aspectEl.options).some(opt => opt.value === aspectStr);
-                if (aspectExists) aspectEl.value = aspectStr; 
-            }
-        }
+          const aspectStr = `${config.width}x${config.height}`;
+          const aspectEl = document.getElementById('aspectRatio');
+          if (targetCategory === '[VIDEO]') {
+              if (document.getElementById('vidWidth')) document.getElementById('vidWidth').value = config.width;
+              if (document.getElementById('vidHeight')) document.getElementById('vidHeight').value = config.height;
+          } else if (aspectEl && Array.from(aspectEl.options).some(opt => opt.value === aspectStr)) {
+              aspectEl.value = aspectStr;
+              if (typeof sincRes === 'function') sincRes();
+          } else {
+              if (document.getElementById('imgWidth')) document.getElementById('imgWidth').value = config.width;
+              if (document.getElementById('imgHeight')) document.getElementById('imgHeight').value = config.height;
+              if (typeof window.desmarcarProp === 'function') window.desmarcarProp();
+          }
+      }
 
         if (config.steps) document.getElementById('stepsInput').value = config.steps;
         if (config.cfg) document.getElementById('cfgInput').value = config.cfg;
@@ -301,10 +301,11 @@ function loadPersonalPreset() {
 
         if (typeof savePreferences === 'function') savePreferences();
         
-        const Toast = Swal.mixin({
-            toast: true, position: 'top-end', showConfirmButton: false, timer: 1500, timerProgressBar: true
+        SwalDark.fire({
+            toast: true, position: 'top-end', icon: 'success',
+            title: GartyLang.swal_preset_applied,
+            showConfirmButton: false, timer: 1500, timerProgressBar: true
         });
-        Toast.fire({ icon: 'success', title: GartyLang.swal_preset_applied });
 
     }, 300);
 }

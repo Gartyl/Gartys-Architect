@@ -3,21 +3,32 @@
 // --- ESCÁNER DINÁMICO DE MODELOS PARA REACTOR ---
 // ==============================================================================
 
-$ruta_checkpoints = defined('COMFY_MODEL_PATH') && !empty(COMFY_MODEL_PATH) ? rtrim(COMFY_MODEL_PATH, '/\\') : "";
-$base_models_dir = !empty($ruta_checkpoints) ? dirname($ruta_checkpoints) : ""; 
+$ruta_raiz_modelos = defined('COMFY_MODELS_DIR') && !empty(COMFY_MODELS_DIR)
+    ? rtrim(COMFY_MODELS_DIR, '/\\')
+    : ((defined('COMFY_MODEL_PATH') && !empty(COMFY_MODEL_PATH)) ? dirname(rtrim(COMFY_MODEL_PATH, '/\\')) : '');
 
-// 1. Escanear Modelos de Restauración (Estos SÍ admiten archivos físicos)
-$dir_facerestore = !empty($base_models_dir) ? $base_models_dir . '/facerestore_models' : "";
+// 1. Escanear Modelos de Restauración
+$dir_facerestore = !empty($ruta_raiz_modelos) ? $ruta_raiz_modelos . '/facerestore_models' : '';
 $facerestore_options = '<option value="none">' . __('reac_rest_none') . '</option>';
 $facerestore_fallback = true;
 
 if (!empty($dir_facerestore) && is_dir($dir_facerestore)) {
-    $archivos_fr = array_diff(scandir($dir_facerestore), ['.', '..']);
-    foreach ($archivos_fr as $archivo) {
-        if (is_file($dir_facerestore . '/' . $archivo) && preg_match('/\.(pth|onnx|pt|bin)$/i', $archivo)) {
-            $selected = (stripos($archivo, 'codeformer') !== false) ? 'selected' : '';
-            $facerestore_options .= "<option value=\"$archivo\" $selected>$archivo</option>";
-            $facerestore_fallback = false;
+    $archivos_fr = @scandir($dir_facerestore);
+    if ($archivos_fr !== false) {
+        $archivos_fr = array_values(array_diff($archivos_fr, ['.', '..']));
+        sort($archivos_fr);
+        $ya_seleccionado = false;
+        foreach ($archivos_fr as $archivo) {
+            if (is_file($dir_facerestore . '/' . $archivo) && preg_match('/\.(pth|onnx|pt|bin)$/i', $archivo)) {
+                $selected = '';
+                if (!$ya_seleccionado && stripos($archivo, 'codeformer') !== false) {
+                    $selected = 'selected';
+                    $ya_seleccionado = true;
+                }
+                $safe_fr = htmlspecialchars($archivo, ENT_QUOTES, 'UTF-8');
+                $facerestore_options .= "<option value=\"{$safe_fr}\" {$selected}>{$safe_fr}</option>";
+                $facerestore_fallback = false;
+            }
         }
     }
 }
@@ -30,11 +41,7 @@ if ($facerestore_fallback) {
 $swap_options = '';
 $modelos_swap_encontrados = [];
 
-// 🛡️ Conectamos directamente con la constante maestra de config.php
-$ruta_raiz_modelos = defined('COMFY_MODELS_DIR') ? rtrim(COMFY_MODELS_DIR, '/\\') : '';
-
 if (!empty($ruta_raiz_modelos)) {
-    // Rutas oficiales de ReActor según Gourieff
     $rutas_swap = [
         $ruta_raiz_modelos . '/insightface',
         $ruta_raiz_modelos . '/reswapper',
@@ -47,7 +54,6 @@ if (!empty($ruta_raiz_modelos)) {
             if ($archivos_sw !== false) {
                 foreach ($archivos_sw as $archivo) {
                     if ($archivo !== '.' && $archivo !== '..') {
-                        // Filtramos que sea .onnx y que su nombre contenga "swap" (para ignorar los detectores como buffalo_l)
                         if (is_file($dir_swap . '/' . $archivo) && preg_match('/\.onnx$/i', $archivo) && stripos($archivo, 'swap') !== false) {
                             $modelos_swap_encontrados[] = $archivo;
                         }
@@ -65,31 +71,32 @@ if (!empty($ruta_raiz_modelos)) {
     if (is_dir($dir_luts)) {
         $archivos_lut = @scandir($dir_luts);
         if ($archivos_lut !== false) {
+            $archivos_lut = array_values(array_diff($archivos_lut, ['.', '..']));
+            sort($archivos_lut);
             foreach ($archivos_lut as $archivo) {
-                if ($archivo !== '.' && $archivo !== '..' && preg_match('/\.cube$/i', $archivo)) {
-                    $nombre_limpio = pathinfo($archivo, PATHINFO_FILENAME);
-                    $lut_options .= "<option value=\"$archivo\">$nombre_limpio</option>";
+                if (is_file($dir_luts . '/' . $archivo) && preg_match('/\.cube$/i', $archivo)) {
+                    $safe_lut = htmlspecialchars($archivo, ENT_QUOTES, 'UTF-8');
+                    $nombre_limpio = htmlspecialchars(pathinfo($archivo, PATHINFO_FILENAME), ENT_QUOTES, 'UTF-8');
+                    $lut_options .= "<option value=\"{$safe_lut}\">{$nombre_limpio}</option>";
                 }
             }
         }
     }
 }
 
-// Eliminamos duplicados, ordenamos y generamos el HTML
 $modelos_swap_encontrados = array_unique($modelos_swap_encontrados);
 if (!empty($modelos_swap_encontrados)) {
     sort($modelos_swap_encontrados);
     foreach ($modelos_swap_encontrados as $modelo) {
-        // inswapper_128 sigue siendo el valor por defecto seleccionado
         $selected = (stripos($modelo, 'inswapper_128.onnx') !== false) ? 'selected' : '';
-        $swap_options .= "<option value=\"$modelo\" $selected>$modelo</option>";
+        $safe_sw = htmlspecialchars($modelo, ENT_QUOTES, 'UTF-8');
+        $swap_options .= "<option value=\"{$safe_sw}\" {$selected}>{$safe_sw}</option>";
     }
 } else {
-    // Si no encuentra nada, avisa discretamente
     $swap_options .= '<option value="inswapper_128.onnx" selected>inswapper_128.onnx (Revisa config.php)</option>';
 }
 
-// 2. Modelos de Detección (Estrictamente Hardcodeados según el Core de ReActor)
+// 2. Modelos de Detección (Core de ReActor)
 $facedetect_options = '
     <option value="retinaface_resnet50" selected>RetinaFace ResNet50</option>
     <option value="retinaface_mobile0.25">RetinaFace Mobile 0.25</option>
@@ -100,54 +107,44 @@ $facedetect_options = '
 
 <div class="param-group shadow-sm border-warning mb-3" id="reactorBlock" style="display: none; border-color: rgba(255, 193, 7, 0.4) !important; background: rgba(255, 193, 7, 0.05);">
     <div class="d-flex justify-content-between align-items-center">
-        <label class="small text-warning fw-bold mb-0"><i class="bi bi-person-bounding-box me-1"></i> <?= __('tit_reactor') ?> <?= !$is_pro ? '🔒 (Pro)' : '' ?></label>
+        <label class="small text-warning fw-bold mb-0"><i class="bi bi-person-bounding-box me-1"></i> <?= __('tit_reactor') ?></label>
         <div class="form-check form-switch m-0">
-            <input class="form-check-input pref-track" style="cursor: pointer;" type="checkbox" id="reactorToggle" onchange="toggleReactorUI()" <?= !$is_pro ? 'disabled' : '' ?>>
+            <input class="form-check-input pref-track" style="cursor: pointer;" type="checkbox" id="reactorToggle" onchange="onReactorToggleChange(this.checked)">
         </div>
     </div>
-    
+
     <div id="reactorUI" class="d-none mt-3 text-center">
-        
-        <!-- ========================================================= -->
+
         <!-- SELECTOR DE ROSTROS GUARDADOS + BOTONES ACCIÓN -->
-        <!-- ========================================================= -->
         <div class="mb-3 text-start">
             <label class="small text-secondary fw-bold mb-1"><?= __('tit_reac_saved_faces') ?></label>
             <div class="input-group input-group-sm">
                 <select class="form-select bg-dark text-light border-warning" id="reactorSavedFaces" onchange="handleSavedFaceSelection()">
                     <option value="">-- <?= __('opt_reac_temporal') ?> --</option>
-                    <!-- Las opciones guardadas se inyectarán aquí por JS -->
                 </select>
-                
-                <!-- BOTÓN ELIMINAR (Oculto por defecto) -->
+
                 <button class="btn btn-outline-danger d-none" type="button" id="btnDeleteSavedFace" onclick="eliminarModeloRostro()" title="<?= __('btn_delete_face') ?>">
                     <i class="bi bi-trash"></i>
                 </button>
-                
-                <!-- BOTÓN EXTRAER NUEVO ROSTRO DESDE IMAGEN -->
+
                 <button class="btn btn-outline-warning" type="button" id="btnToggleSaveFace" onclick="toggleSaveFaceForm()" title="<?= __('btn_title_new_face') ?>">
                     <i class="bi bi-person-plus-fill"></i>
                 </button>
 
-                <!-- NUEVO: BOTÓN FUSIONAR 2 ROSTROS GUARDADOS -->
                 <button class="btn btn-outline-info" type="button" id="btnToggleBlendFace" onclick="toggleBlendFaceForm()" title="<?= __('btn_title_blend_face') ?>">
                     <i class="bi bi-intersect"></i>
                 </button>
             </div>
         </div>
 
-        <!-- ========================================================= -->
         <!-- FORMULARIO OCULTO PARA EXTRAER MODELO -->
-        <!-- ========================================================= -->
         <div id="saveFaceFormContainer" class="d-none text-start border border-warning rounded p-2 mb-3 shadow-sm" style="background-color: rgba(255, 193, 7, 0.05);">
             <label class="small text-warning fw-bold mb-1"><i class="bi bi-box-arrow-in-down"></i> <?= __('tit_reac_new_face') ?></label>
             <input type="text" id="newFaceName" class="form-control form-control-sm bg-dark text-light border-warning mb-2" placeholder="<?= __('ph_reac_face_name') ?>" autocomplete="off">
             <button type="button" class="btn btn-sm btn-warning w-100 fw-bold shadow-sm" id="btnSaveFaceModel" onclick="guardarModeloRostro()"><i class="bi bi-save"></i> <?= __('btn_save_face_model') ?></button>
         </div>
 
-        <!-- ========================================================= -->
-        <!-- NUEVO: FORMULARIO OCULTO PARA FUSIONAR 2 ROSTROS -->
-        <!-- ========================================================= -->
+        <!-- FORMULARIO OCULTO PARA FUSIONAR 2 ROSTROS -->
         <div id="blendFaceFormContainer" class="d-none text-start border border-info rounded p-2 mb-3 shadow-sm" style="background-color: rgba(13, 202, 240, 0.05);">
             <label class="small text-info fw-bold mb-2"><i class="bi bi-intersect me-1"></i> <?= __('tit_reac_blend_faces') ?></label>
             <div class="row g-1 mb-2">
@@ -163,9 +160,8 @@ $facedetect_options = '
                 <i class="bi bi-magic"></i> <?= __('btn_blend_face_model') ?>
             </button>
         </div>
-        <!-- ========================================================= -->
 
-        <!-- BOTÓN ORIGINAL DE SUBIDA Y GALERÍA (Se ocultará si eligen un rostro guardado) -->
+        <!-- BOTÓN DE SUBIDA Y GALERÍA -->
         <div id="reactorUploadWrapper">
             <div class="d-flex gap-2 mb-2 w-100">
                 <button type="button" class="btn btn-sm btn-outline-warning flex-grow-1" onclick="document.getElementById('faceInput').click()">
@@ -177,31 +173,31 @@ $facedetect_options = '
             </div>
             <input type="file" id="faceInput" accept="image/*" class="d-none">
         </div>
-        
-        <!-- PREVIEW ORIGINAL (Se ocultará si eligen un rostro guardado) -->
+
+        <!-- PREVIEW -->
         <div id="facePreviewContainer" class="d-none mt-2">
             <img id="facePreview" src="" class="img-fluid rounded border border-warning shadow-sm" style="max-height: 120px;">
             <div class="mt-2"><button type="button" class="btn btn-sm btn-danger" onclick="clearFace()"><i class="bi bi-trash"></i> <?= __('btn_quitar') ?></button></div>
         </div>
-        
+
         <div class="form-check form-switch mt-3 text-start" id="pureFaceSwapBlock">
-            <input class="form-check-input border-warning" style="cursor: pointer;" type="checkbox" id="pureFaceSwapToggle" onchange="toggleFaceSwapPuro(this.checked)">
-            <label class="form-check-label small text-warning fw-bold" for="pureFaceSwapToggle">
-                <i class="bi bi-shield-lock me-1"></i> <?= __('ctrl_reac_puro') ?>
+            <input class="form-check-input border-warning" style="cursor: pointer;" type="checkbox" id="pureFaceSwapToggle" onchange="if(typeof toggleFaceSwapPuro === 'function') toggleFaceSwapPuro(this.checked)">
+            <label class="form-check-label small text-warning fw-bold" for="pureFaceSwapToggle" style="cursor: pointer;">
+                <i class="bi bi-person-check me-1"></i> <?= __('ctrl_reac_puro') ?>
             </label>
         </div>
 
         <div class="row g-2 mt-3 text-start border-top border-warning pt-3" style="border-color: rgba(255, 193, 7, 0.2) !important;">
             <div class="col-md-6">
-                <label class="small text-secondary fw-bold" title="0 = primera cara, 1 = segunda, etc."><?= __('tit_reac_destino') ?></label>
+                <label class="small text-secondary fw-bold" title="<?= __('reac_ph_target') ?>"><?= __('tit_reac_destino') ?></label>
                 <input type="text" class="form-control form-control-sm bg-dark text-light border-warning pref-track" id="reactorTargetIndex" value="0" placeholder="<?= __('reac_ph_target') ?>">
             </div>
             <div class="col-md-6">
                 <label class="small text-secondary fw-bold"><?= __('tit_reac_origen') ?></label>
                 <input type="text" class="form-control form-control-sm bg-dark text-light border-warning pref-track" id="reactorSourceIndex" value="0" placeholder="<?= __('reac_ph_source') ?>">
             </div>
-            
-           <!-- Selector de Modelo de Swapping + Peso de Fusión (NUEVO) -->
+
+            <!-- Selector de Modelo de Swapping + Peso de Fusión -->
             <div class="col-md-8 mt-2">
                 <label class="small text-secondary fw-bold"><?= __('tit_reac_modelo_swap') ?? 'Modelo Swap (Base)' ?></label>
                 <select class="form-select form-select-sm bg-dark text-light border-warning pref-track" id="reactorSwapModel">
@@ -220,7 +216,7 @@ $facedetect_options = '
                     <option value="25%">25%</option>
                 </select>
             </div>
-            
+
             <div class="col-md-4 mt-2">
                 <label class="small text-secondary fw-bold"><?= __('tit_reac_restau') ?></label>
                 <select class="form-select form-select-sm bg-dark text-light border-warning pref-track" id="reactorRestoreModel">
@@ -250,17 +246,18 @@ $facedetect_options = '
                 <label class="text-secondary small fw-bold"><?= __('ctrl_vis_restaur') ?>: <span id="reactorVisLabel" class="text-light">1.0</span></label>
                 <input type="range" class="form-range pref-track" id="reactorVisibility" min="0.0" max="1.0" step="0.05" value="1.0" oninput="document.getElementById('reactorVisLabel').innerText = this.value;">
             </div>
-			<!-- NUEVO: Switch Face Boost (Pre-restauración HD antes del pegado) -->
+
+            <!-- Switch Face Boost -->
             <div class="col-md-12 mt-2">
                 <div class="form-check form-switch">
                     <input class="form-check-input border-warning pref-track" style="cursor: pointer;" type="checkbox" id="reactorFaceBoost">
-					<label class="form-check-label small text-light" for="reactorFaceBoost" title="<?= __('hlp_reac_boost') ?>">
+                    <label class="form-check-label small text-light" for="reactorFaceBoost" title="<?= __('hlp_reac_boost') ?>" style="cursor: pointer;">
                         <i class="bi bi-stars text-warning me-1"></i> <?= __('ctrl_reac_boost') ?? 'Activar Face Boost (Pre-escalado nítido)' ?>
                     </label>
                 </div>
             </div>
 
-            <!-- NUEVO: Selector de LUT Cinematográfico y Grano -->
+            <!-- Selector de LUT Cinematográfico y Grano -->
             <div class="col-md-7 mt-2">
                 <label class="small text-secondary fw-bold"><i class="bi bi-film me-1"></i><?= __('tit_reac_lut') ?? 'Filtro LUT (.cube)' ?></label>
                 <select class="form-select form-select-sm bg-dark text-light border-warning pref-track" id="reactorLut">
@@ -271,8 +268,8 @@ $facedetect_options = '
                 <label class="text-secondary small fw-bold"><?= __('ctrl_reac_lut_str') ?? 'Fuerza LUT' ?>: <span id="reactorLutLabel" class="text-light">0.50</span></label>
                 <input type="range" class="form-range pref-track" id="reactorLutStrength" min="0.1" max="1.0" step="0.05" value="0.50" oninput="document.getElementById('reactorLutLabel').innerText = this.value;">
             </div>
-			
-			<!-- NUEVO: Deslizador de Grano de Película (Anti-piel de plástico) -->
+
+            <!-- Deslizador de Grano de Película -->
             <div class="col-md-12 mt-2">
                 <label class="text-secondary small fw-bold" title="<?= __('hlp_reac_grain') ?>">
                     <i class="bi bi-grip-horizontal me-1"></i><?= __('ctrl_reac_grain') ?>: <span id="reactorGrainLabel" class="text-light">0.00</span>
@@ -282,3 +279,41 @@ $facedetect_options = '
         </div>
     </div>
 </div>
+
+<script>
+    function onReactorToggleChange(checked) {
+        if (!checked) {
+            const pureEl = document.getElementById('pureFaceSwapToggle');
+            if (pureEl && pureEl.checked) {
+                pureEl.checked = false;
+                if (typeof toggleFaceSwapPuro === 'function') toggleFaceSwapPuro(false);
+            }
+        }
+        if (typeof toggleReactorUI === 'function') toggleReactorUI();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        setTimeout(() => {
+            const fid = document.getElementById('reactorFidelity');
+            const fidLbl = document.getElementById('reactorFidelityLabel');
+            if (fid && fidLbl) fidLbl.innerText = fid.value;
+
+            const vis = document.getElementById('reactorVisibility');
+            const visLbl = document.getElementById('reactorVisLabel');
+            if (vis && visLbl) visLbl.innerText = vis.value;
+
+            const lut = document.getElementById('reactorLutStrength');
+            const lutLbl = document.getElementById('reactorLutLabel');
+            if (lut && lutLbl) lutLbl.innerText = lut.value;
+
+            const grain = document.getElementById('reactorGrain');
+            const grainLbl = document.getElementById('reactorGrainLabel');
+            if (grain && grainLbl) grainLbl.innerText = parseFloat(grain.value).toFixed(2);
+
+            const reacToggle = document.getElementById('reactorToggle');
+            if (reacToggle && reacToggle.checked && typeof toggleReactorUI === 'function') {
+                toggleReactorUI();
+            }
+        }, 120);
+    });
+</script>

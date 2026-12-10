@@ -10,16 +10,17 @@
 if (!function_exists('obtenerNombreBonitoLlm')) {
     function obtenerNombreBonitoLlm($pdo, $nombre_archivo, $info_modelo = null) {
         if (is_array($info_modelo)) {
+            if (!empty($info_modelo['nombre_visual'])) return $info_modelo['nombre_visual'];
             if (!empty($info_modelo['nombre'])) return $info_modelo['nombre'];
             if (!empty($info_modelo['titulo'])) return $info_modelo['titulo'];
             if (!empty($info_modelo['nombre_visible'])) return $info_modelo['nombre_visible'];
         }
         try {
-            $stmt = $pdo->prepare("SELECT * FROM modelos_ia WHERE nombre_archivo = ? LIMIT 1");
+            $stmt = $pdo->prepare("SELECT nombre_visual FROM modelos_ia WHERE nombre_archivo = ? LIMIT 1");
             $stmt->execute([$nombre_archivo]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            if ($row) {
-                return $row['nombre'] ?? $row['titulo'] ?? $row['nombre_visible'] ?? basename($nombre_archivo);
+            if ($row && !empty($row['nombre_visual'])) {
+                return $row['nombre_visual'];
             }
         } catch (Throwable $e) {
             // Silencioso si falla la consulta
@@ -391,10 +392,6 @@ if (!empty($action) && $action !== 'generar_prompt') {
 }
 
 $selector = trim($_POST['selector'] ?? '[LLM]');
-if (!$is_pro && $selector === '[VIDEO]') {
-    echo json_encode(['error' => __('err_pro_video') ?? 'El Estudio de Vídeo es exclusivo para usuarios PRO.']);
-    exit();
-}
 $descripcion = trim($_POST['descripcion'] ?? '');
 $descripcion = process_dynamic_prompts($descripcion);
 
@@ -745,7 +742,7 @@ if (($isChat || $selector === '[LLM]') && !empty($modelo_recibido)) {
         // Respaldo directo en BD por si el modelo de visión tiene otro 'motor' o 'categoria'
         $sql_direct = is_numeric($modelo_recibido) 
             ? "SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE id = ? LIMIT 1" 
-            : "SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE nombre_archivo = ? OR nombre = ? LIMIT 1";
+            : "SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE nombre_archivo = ? OR nombre_visual = ? LIMIT 1";
         $stmt_dir = $pdo->prepare($sql_direct);
         $stmt_dir->execute(is_numeric($modelo_recibido) ? [$modelo_recibido] : [$modelo_recibido, $modelo_recibido]);
         $row_dir = $stmt_dir->fetch(PDO::FETCH_ASSOC);

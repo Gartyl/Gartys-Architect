@@ -1,6 +1,6 @@
 <?php
 // ==============================================================================
-// --- PANEL AUDIO: GENERACIÓN Y CLONACIÓN PRO (MINIMAX H3 / INDEXTTS / OMNIVOICE / F5 / FOLEY) ---
+// --- PANEL AUDIO: GENERACIÓN Y CLONACIÓN (MINIMAX H3 / INDEXTTS / OMNIVOICE / F5 / FOLEY) ---
 // ==============================================================================
 $modelos_minimax_audio = [];
 try {
@@ -13,13 +13,13 @@ try {
 <div class="param-group shadow-sm border-info mb-3" id="audioBlock" style="border-color: rgba(13, 202, 240, 0.4) !important; background: rgba(13, 202, 240, 0.05);">
     <div class="d-flex justify-content-between align-items-center">
         <label class="small text-info fw-bold mb-0">
-            <i class="bi bi-broadcast me-1"></i> <?= __('tit_modulo_audio') ?> <?= !$is_pro ? '🔒 (Pro)' : '' ?>
+            <i class="bi bi-broadcast me-1"></i> <?= __('tit_modulo_audio') ?>
         </label>
         <div class="form-check form-switch m-0">
-            <input class="form-check-input pref-track" style="cursor: pointer;" type="checkbox" id="audioToggle" onchange="toggleAudioUI()" <?= !$is_pro ? 'disabled' : '' ?>>
+            <input class="form-check-input pref-track" style="cursor: pointer;" type="checkbox" id="audioToggle" onchange="toggleAudioUI()">
         </div>
     </div>
-    
+
     <div id="audioUI" class="d-none mt-3 text-start">
         <!-- Navegación entre motores de audio -->
         <ul class="nav nav-pills nav-fill mb-3 gap-1" id="audioEngineTabs" role="tablist" style="font-size: 0.85rem;">
@@ -43,9 +43,9 @@ try {
         <div class="tab-content" id="audioTabsContent">
             <!-- PESTAÑA 1: ESTUDIO DE VOZ (Multi-Motor) -->
             <div class="tab-pane fade show active" id="tts-panel" role="tabpanel">
-                
+
                 <div class="mb-3 mt-1">
-                    <label class="small text-info fw-bold mb-1"><i class="bi bi-mic-fill"></i><?= __('opt_txt_locutar') ?? 'Texto a Locutar (Guión)' ?> </label>
+                    <label class="small text-info fw-bold mb-1"><i class="bi bi-mic-fill me-1"></i><?= __('opt_txt_locutar') ?? 'Texto a Locutar (Guión)' ?></label>
                     <textarea id="ttsSpeechText" class="form-control form-control-sm bg-dark text-light border-info pref-track" rows="3" placeholder="<?= __('ph_tts_speech') ?? 'Escribe aquí exactamente lo que quieres que diga la voz...' ?>"></textarea>
                 </div>
 
@@ -53,7 +53,7 @@ try {
                     <div class="col-md-4">
                         <label class="small text-secondary fw-bold"><?= __('lbl_tts_engine') ?? 'Motor' ?></label>
                         <select id="ttsEngine" name="tts_engine" class="form-select form-select-sm bg-dark text-light border-info pref-track" onchange="toggleTTSOptions()">
-                            <option value="minimax" selected>🌟 MiniMax H3 (Native Cloning)</option>
+                            <option value="minimax" selected>&#x1F31F; MiniMax H3 (Native Cloning)</option>
                             <option value="omnivoice">OmniVoice (Cloning + Zero-Shot)</option>
                             <option value="indextts"><?= __('opt_indextts') ?? 'IndexTTS-2 (Clonación)' ?></option>
                             <option value="f5"><?= __('opt_f5_tts') ?? 'F5-TTS (Legacy)' ?></option>
@@ -101,22 +101,22 @@ try {
                         </select>
                     </div>
                 </div>
-				
-				<div class="row g-2 mb-2 d-none" id="minimaxOptionsBlock">
+
+                <div class="row g-2 mb-2 d-none" id="minimaxOptionsBlock">
                     <div class="col-md-12">
                         <label class="small text-info fw-bold"><i class="bi bi-cpu me-1"></i> <?= __('lbl_tts_minimax_model') ?? 'Modelo MiniMax H3' ?></label>
                         <select id="ttsMinimaxModel" name="tts_minimax_model" class="form-select form-select-sm bg-dark text-light border-info pref-track">
                             <?php if (empty($modelos_minimax_audio)): ?>
                                 <option value=""><?= __('opt_no_minimax') ?? '-- Registra un modelo MiniMax en el Gestor --' ?></option>
                             <?php else: ?>
-                                <?php 
+                                <?php
                                 $preselected = false;
-                                foreach ($modelos_minimax_audio as $mm): 
+                                foreach ($modelos_minimax_audio as $mm):
                                     $is_ref = (!$preselected && stripos($mm['nombre_archivo'], 'ref') !== false);
                                     if ($is_ref) $preselected = true;
                                 ?>
-                                    <option value="<?= htmlspecialchars($mm['nombre_archivo']) ?>" <?= $is_ref ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($mm['nombre_visual']) ?> (<?= htmlspecialchars($mm['nombre_archivo']) ?>)
+                                    <option value="<?= htmlspecialchars($mm['nombre_archivo'], ENT_QUOTES, 'UTF-8') ?>" <?= $is_ref ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($mm['nombre_visual'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars($mm['nombre_archivo'], ENT_QUOTES, 'UTF-8') ?>)
                                     </option>
                                 <?php endforeach; ?>
                             <?php endif; ?>
@@ -149,7 +149,7 @@ try {
                         </div>
                     </div>
 
-                    <!-- Subida manual / temporal (Se oculta al seleccionar una voz guardada) -->
+                    <!-- Subida manual / temporal -->
                     <div id="ttsUploadWrapper" class="mt-2 pt-2 border-top border-secondary">
                         <div class="mb-2">
                             <label class="small text-secondary fw-bold"><?= __('lbl_audio_ref_file') ?></label>
@@ -165,7 +165,7 @@ try {
                         </div>
                     </div>
                 </div>
-                
+
                 <div class="row g-2 d-none" id="f5OptionsBlock">
                     <div class="col-md-6">
                         <label class="text-secondary small fw-bold"><?= __('lbl_tts_speed') ?? 'Velocidad' ?>: <span id="ttsSpeedLabel" class="text-light">1.0</span></label>
@@ -181,20 +181,38 @@ try {
 
                 <script>
                     function toggleTTSOptions() {
-                        const engine = document.getElementById('ttsEngine').value;
+                        const engine = document.getElementById('ttsEngine')?.value || 'minimax';
                         const cloneBlock = document.getElementById('cloneOptionsBlock');
                         const omniBlock = document.getElementById('omnivoiceOptionsBlock');
                         const f5Block = document.getElementById('f5OptionsBlock');
                         const mmBlock = document.getElementById('minimaxOptionsBlock');
 
-                        // El bloque de clonación está disponible en todos los motores
                         if (cloneBlock) cloneBlock.classList.remove('d-none');
-
                         if (mmBlock) mmBlock.classList.toggle('d-none', engine !== 'minimax');
                         if (omniBlock) omniBlock.classList.toggle('d-none', engine !== 'omnivoice');
                         if (f5Block) f5Block.classList.toggle('d-none', engine !== 'f5');
                     }
-                    document.addEventListener('DOMContentLoaded', toggleTTSOptions);
+
+                    document.addEventListener('DOMContentLoaded', () => {
+                        setTimeout(() => {
+                            toggleTTSOptions();
+                            const spd = document.getElementById('ttsSpeed');
+                            const spdLbl = document.getElementById('ttsSpeedLabel');
+                            if (spd && spdLbl) spdLbl.innerText = spd.value;
+
+                            const sec = document.getElementById('sfxSeconds');
+                            const secLbl = document.getElementById('sfxSecondsLabel');
+                            if (sec && secLbl) secLbl.innerText = sec.value;
+
+                            const stp = document.getElementById('sfxSteps');
+                            const stpLbl = document.getElementById('sfxStepsLabel');
+                            if (stp && stpLbl) stpLbl.innerText = stp.value;
+
+                            const fol = document.getElementById('foleySteps');
+                            const folLbl = document.getElementById('foleyStepsLabel');
+                            if (fol && folLbl) folLbl.innerText = fol.value;
+                        }, 120);
+                    });
                 </script>
             </div>
 
@@ -223,21 +241,21 @@ try {
 
             <!-- PESTAÑA 3: HUNYUAN FOLEY (Vídeo a Audio) -->
             <div class="tab-pane fade" id="foley-panel" role="tabpanel">
-				<div class="mb-2 mt-1">
-					<label class="small text-info fw-bold mb-1"><?= __('lbl_foley_prompt') ?? 'Prompt Ambiental (Opcional)' ?></label>
-					<textarea class="form-control form-control-sm bg-dark text-light border-info pref-track" id="foleyPrompt" rows="2" placeholder="<?= __('ph_foley_prompt') ?? 'Ej: Pasos crujiendo sobre hojas secas, viento suave...' ?>"></textarea>
-				</div>
-				<div class="row g-2 mb-2">
-					<div class="col-md-12">
-						<label class="text-secondary small fw-bold"><?= __('lbl_foley_steps') ?? 'Pasos (Steps)' ?>: <span id="foleyStepsLabel" class="text-light">50</span></label>
-						<input type="range" class="form-range pref-track" id="foleySteps" min="10" max="100" step="1" value="50" oninput="document.getElementById('foleyStepsLabel').innerText = this.value;">
-					</div>
-				</div>
-				
-				<div class="p-2 mb-3 bg-dark text-info border border-info rounded shadow-sm d-flex align-items-center" style="--bs-bg-opacity: .5; font-size: 0.9em;">
-					<i class="bi bi-info-circle-fill me-1"></i> <?= __('msg_foley_info') ?? 'Foley generará el sonido basándose en el vídeo que hayas cargado en el visor principal.' ?>
-				</div>
-			</div>
+                <div class="mb-2 mt-1">
+                    <label class="small text-info fw-bold mb-1"><?= __('lbl_foley_prompt') ?? 'Prompt Ambiental (Opcional)' ?></label>
+                    <textarea class="form-control form-control-sm bg-dark text-light border-info pref-track" id="foleyPrompt" rows="2" placeholder="<?= __('ph_foley_prompt') ?? 'Ej: Pasos crujiendo sobre hojas secas, viento suave...' ?>"></textarea>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-12">
+                        <label class="text-secondary small fw-bold"><?= __('lbl_foley_steps') ?? 'Pasos (Steps)' ?>: <span id="foleyStepsLabel" class="text-light">50</span></label>
+                        <input type="range" class="form-range pref-track" id="foleySteps" min="10" max="100" step="1" value="50" oninput="document.getElementById('foleyStepsLabel').innerText = this.value;">
+                    </div>
+                </div>
+
+                <div class="p-2 mb-3 bg-dark text-info border border-info rounded shadow-sm d-flex align-items-center" style="--bs-bg-opacity: .5; font-size: 0.9em;">
+                    <i class="bi bi-info-circle-fill me-1"></i> <?= __('msg_foley_info') ?? 'Foley generará el sonido basándose en el vídeo que hayas cargado en el visor principal.' ?>
+                </div>
+            </div>
         </div>
 
         <!-- Opciones transversales: Sincronización y Efectos de Vídeo -->

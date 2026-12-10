@@ -10,6 +10,11 @@ if ($action === 'angel_guardia') {
     $prompt_id = $_POST['prompt_id'] ?? '';
     $historial_id = intval($_POST['historial_id'] ?? 0);
     $user_id_angel = intval($_POST['user_id'] ?? ($_SESSION['user_id'] ?? 1));
+
+    // Liberamos el bloqueo de sesión para no congelar otras peticiones del navegador
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
     
     if (empty($prompt_id) || $historial_id <= 0 || $user_id_angel <= 0) exit();
     
@@ -141,7 +146,6 @@ if ($action === 'angel_guardia') {
                                         imagecopy($bg, $im, 0, 0, 0, 0, imagesx($im), imagesy($im));
                                         imagejpeg($bg, null, 90);
                                         imagedestroy($bg);
-                                        $im = $bg;
                                     }
                                     $file_data_convertida = ob_get_clean();
                                     imagedestroy($im);
@@ -217,7 +221,7 @@ if ($action === 'angel_guardia') {
             exit(); 
         }
         
-        // Si no estaba ni en /queue ni en /history, damos 1 segundo y hacemos una doble comprobación
+        // Si no estaba ni en /queue ni en /history, damos 2 segundos y hacemos una doble comprobación
         // antes de declarar la tarea como muerta/cancelada.
         sleep(2);
         $ch_retry = curl_init(COMFY_URL . '/history/' . $prompt_id);
@@ -225,10 +229,10 @@ if ($action === 'angel_guardia') {
         curl_setopt($ch_retry, CURLOPT_TIMEOUT, 5);
         $res_retry = curl_exec($ch_retry);
         curl_close($ch_retry);
-        $hist_retry = json_decode($res_retry, true);
+        $hist_retry = $res_retry ? json_decode($res_retry, true) : null;
 
-        if (isset($hist_retry[$prompt_id])) {
-            continue; // Acaba de entrar en history, la procesamos en la siguiente vuelta
+        if (isset($hist_retry[$prompt_id]) || $res_retry === false) {
+            continue; // Acaba de entrar en history o ComfyUI está ocupado, la procesamos en la siguiente vuelta
         }
 
         try {
@@ -317,7 +321,7 @@ if ($action === 'check_ticket') {
             $exception = $history[$prompt_id]['error']['exception_message'] ?? __('err_vram_gpu_fail');
 
             $historial_raw = json_encode($history[$prompt_id] ?? []);
-            file_put_contents(__DIR__ . '/../debug_comfy.txt', $historial_raw);
+            @file_put_contents(__DIR__ . '/../debug_comfy.txt', $historial_raw);
 
             if (strpos($historial_raw, 'mat1 and mat2') !== false) {
                 $exception = __('err_mat_mismatch');
@@ -413,7 +417,6 @@ if ($action === 'check_ticket') {
                                 imagecopy($bg, $im, 0, 0, 0, 0, imagesx($im), imagesy($im));
                                 imagejpeg($bg, null, 90);
                                 imagedestroy($bg);
-                                $im = $bg;
                             }
                             $file_data_convertida = ob_get_clean();
                             imagedestroy($im);
@@ -523,6 +526,7 @@ if ($action === 'check_queue') {
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT, 2); 
     $res = curl_exec($ch);
+    curl_close($ch);
 
     if ($res) {
         $queue = json_decode($res, true);
@@ -557,4 +561,3 @@ if ($action === 'cancelar_tarea') {
     echo json_encode(['status' => 'cancelled', 'message' => __('msg_task_cancelled')]);
     exit();
 }
-?>

@@ -26,10 +26,11 @@ Welcome to the official repository for **Garty's Architect**, your local desktop
 ## ⚡ Core Features
 
 * 💬 **Unified Multimodal Super-Chat & RAG:** Control ComfyUI and Ollama from a single responsive dark-mode interface. Analyze PDFs/DOCX, perform high-precision OCR on images, query real-time internet data via the built-in **Sniper RAG Engine** (Wikipedia API + DuckDuckGo Lite), customize Chat Personalities, and trigger GPU renders directly using slash commands (`/img`, `/gpu`). Say goodbye to spaghetti nodes!
-* 🎨 **Full Modern Image Studio:** Orchestrate classic checkpoints (**SD 1.5, SDXL**) and modern DiT/Unbundled architectures (**Flux, Flux 2/3 Klein, Chroma, Z-Image, Anima, SD 3.5, Krea-2, Qwen-Image/Edit, Hunyuan Image, HiDream, MiniMax H3 Image, Fibo 2.0**) with universal Flow Shift, Personal Presets, ControlNet Studio, ADetailer, Inpainting/Outpainting, and Classic Tiled Upscaling.
+* 🎨 **Full Modern Image Studio:** Orchestrate classic checkpoints (**SD 1.5, SDXL**) and modern DiT/Unbundled architectures (**Flux, Flux 2/3 Klein, Chroma, Z-Image, Anima, SD 3.5, Krea-2, Qwen-Image/Edit, Hunyuan Image, HiDream, MiniMax H3 Image, Fibo 2.0**) with universal Flow Shift, Personal Presets, **ControlNet Studio**, **ADetailer**, **Inpainting/Outpainting Canvas**, **Classic Tiled Upscaling**, and **Multi-Reference Tray** (up to 9 images depending on engine).
 * 🤖 **The Auto-Architect (1-Click Semantic Routing):** Not sure which checkpoint, resolution, or CFG to use? Type your idea in plain language and hit the Magic Wand. Your local LLM reads the semantic tags of your installed models, selects the best engine, adjusts the aspect ratio, writes the technical prompt, and fires the GPU automatically.
-* 🎬 **Next-Gen Cinematic Video Studio:** Native orchestration for **Wan 2.1/2.2, LTX-Video, Hunyuan Video, and MiniMax H3** (including automatic `.safetensors` / `.gguf` switching, dynamic LoRA bypassing, Video Merging, and Multi-Tray reference injection of up to 9 images in a single shot).
-* 🔊 **Full Audio, Voice Cloning & Foley Studio:** Clone voices with **MiniMax H3 (20B)** (ultra-fast audio-only decoding + automatic FFmpeg silence trimming), **OmniVoice** (Dual-Mode: Zero-Shot Voice Design + Reference Cloning), **IndexTTS-2**, and **F5-TTS**. Generate video-synced sound effects with **HunyuanVideo-Foley**, music with **Stable Audio**, and acoustic prompts with the **AI Music Maestro**.
+* 🎬 **Next-Gen Cinematic Video Studio:** Native orchestration for **Wan 2.1/2.2, LTX-Video, Hunyuan Video, and MiniMax H3** — including automatic `.safetensors` / `.gguf` switching, dynamic LoRA bypassing, Video Merging, Video Seeds & Styles, and Multi-Tray reference injection.
+* 🔊 **Full Audio, Voice Cloning & Foley Studio:** Clone voices with **MiniMax H3 (20B)** (ultra-fast audio-only decoding + automatic FFmpeg silence trimming), **OmniVoice** (Dual-Mode: Zero-Shot Voice Design + Reference Cloning), **IndexTTS-2**, and **F5-TTS** with a Saved Voices manager. Generate video-synced sound effects with **HunyuanVideo-Foley**, music with **Stable Audio**, acoustic prompts with the **AI Music Maestro**, and lip-sync with **Wav2Lip**.
+* 🧰 **Restoration, Post-Processing & Power Tools:** Built-in pipelines for **SeedVR2** (image & video restoration), **AuraSR**, **LaMa Object Remover**, **ReActor (FaceSwap)**, **IP-Adapter / Flux Redux**, **IC-Light**, **DDColor**, and **Rembg**, alongside **Batch Folder** processing, **Infinite Loop (∞)**, **XY Lab**, **Benchmarks**, **Surprise Dice**, and the integrated **Civitai Downloader**.
 * 🧠 **Semantic Vector History & YAML Wildcards:** Every prompt and chat response is automatically indexed using local embeddings (`nomic-embed-text`), letting you search your history by *meaning and concept*, not just keywords. Supports inline `{a|b|c}` dynamic syntax and `.yaml` wildcard trees.
 * 🔋 **Real-Time Hardware Monitor & Smart VRAM Arbitrator:** Monitor GPU/VRAM/RAM live and configure per-model `keep_alive` policies so Ollama instantly flushes VRAM (`0s`) before ComfyUI starts heavy rendering. Includes an OTA GitHub Auto-Updater that protects user files and safe physical deletion (sending obsolete ComfyUI models to the **Windows Recycle Bin**).
 * 🌍 **Multilingual & 100% Private:** Native support for **English, Spanish, and Catalan** (with a live in-app translation editor). Your data, your hardware, your rules.
@@ -55,7 +56,7 @@ Since Garty's Architect communicates directly with your local AI instances, perf
 
 Getting started takes less than a minute — **no manual config file editing required**:
 
-1. Download the latest **Garty's Architect `.zip`** from the **[Releases](../../releases)** tab.
+1. Download the latest **Garty's Architect `.zip`** from the **[Releases](https://github.com/Gartyl/Gartys-Architect/releases)** tab.
 2. Extract it into a non-protected folder on your drive (e.g., `C:\GartysArchitect\`). *Avoid `C:\Program Files\` so SQLite and the gallery have write permissions.*
 3. Make sure **[Ollama](https://ollama.com)** (`11434`) and **ComfyUI** (`8188`) are running in the background.
 4. Double-click **`GartysArchitect.exe`**. It automatically creates your local `config.php`, starts the embedded FrankenPHP server, and **opens your browser** at `http://localhost:8000` *(keep the console window open while using the app)*.
@@ -103,18 +104,18 @@ Install via **ComfyUI Manager** as needed (plus **FFmpeg** on your system `PATH`
 
 ---
 
-## 🚀 Full Studio Included — 100% Free
+## 📖 Official Documentation & Wiki
 
-Every module in Garty's Architect is completely unlocked out of the box for everyone:
+Every feature — from configuring Unbundled DiT/UNET models and mastering the 4 Voice Cloning engines to VRAM policies and troubleshooting — is documented in the official Wiki:
 
-* **Image Studio & Architectures:** Classic (**SD 1.5 & SDXL**) and modern **Flux / DiT / Unbundled** models (Flux, Flux 2/3 Klein, Chroma, Z-Image, Anima, SD 3.5, Krea-2, Qwen-Image/Edit, Hunyuan Image, HiDream, MiniMax H3 Image, Fibo 2.0) with Flow Shift, Personal Presets, **ControlNet Studio**, **ADetailer**, **Inpainting & Outpainting Canvas**, **Classic Tiled Upscaling**, and **Multi-Reference Tray** (up to 9 images depending on engine).
-* **Cinematic Video Studio:** **Wan 2.1/2.2, LTX-Video, Hunyuan Video, and MiniMax H3**, Video Merging, and Video Seeds & Styles.
-* **Full Audio & Voice Cloning Suite:** **MiniMax H3 (20B) Voice Clone, OmniVoice Dual-Mode, IndexTTS-2, F5-TTS**, Saved Voices manager, **HunyuanVideo-Foley, Stable Audio, AI Music Maestro, and Wav2Lip**.
-* **Auto-Architect & Power Productivity:** **1-Click Semantic Auto-Architect**, **Batch Folder** processing, **Infinite Loop (∞)**, **XY Lab**, **Benchmarks**, and built-in **Civitai Downloader**.
-* **Restoration & Post-Processing:** **SeedVR2** (Image & Video restoration), **AuraSR**, **LaMa Object Remover**, **ReActor (FaceSwap)**, **IP-Adapter / Flux Redux**, **IC-Light**, **DDColor**, and **Rembg**.
-* **Super-Chat & System:** Multimodal Chat, Custom Chat Personalities, Sniper RAG web search, Document/OCR analysis, Prompt Architect, Surprise Dice, Dynamic Prompts/Wildcards, Semantic Vector History (`nomic-embed-text`), Live Hardware/VRAM Monitor, Smart 1-Click Onboarding, SQLite portable storage, and Multilingual UI (EN/ES/CA).
+👉 **[Read the Full Technical Manual in the Official Wiki](https://github.com/Gartyl/Gartys-Architect/wiki)**
 
-👉 **[Download the latest `.zip` from Releases](../../releases)**
+---
+
+## 🔮 Roadmap
+
+* **Continuous Engine Evolution:** Day-one integration of upcoming open-weights image, video, and audio architectures.
+* **The Server Edition:** Dedicated multi-user release for studio networks with MySQL/MariaDB backends, role-based permissions, shared galleries, and audit logs.
 
 ---
 
@@ -126,21 +127,6 @@ Garty's Architect is developed independently and offered **100% free** without l
 
 ---
 
-## 📖 Official Documentation & Wiki
-
-Every feature — from configuring Unbundled DiT/UNET models and mastering the 4 Voice Cloning engines to VRAM policies and troubleshooting — is documented in the official Wiki:
-
-👉 **[Read the Full Technical Manual in the Official Wiki](../../wiki)**
-
----
-
-## 🔮 Roadmap
-
-* **Continuous Engine Evolution:** Day-one integration of upcoming open-weights image, video, and audio architectures.
-* **The Server Edition:** Dedicated multi-user release for studio networks with MySQL/MariaDB backends, role-based permissions, shared galleries, and audit logs.
-
----
-
 ## 🐛 Bug Reports & Feature Requests
 
-Have an idea or found a bug? Open a ticket in **[Issues](../../issues)**. Before reporting a render issue, verify in the [Troubleshooting Wiki](../../wiki) that your `ComfyUI/models` path, optional Custom Nodes, and Ollama models are properly configured.
+Have an idea or found a bug? Open a ticket in **[Issues](https://github.com/Gartyl/Gartys-Architect/issues)**. Before reporting a render issue, verify in the [Troubleshooting Wiki](https://github.com/Gartyl/Gartys-Architect/wiki) that your `ComfyUI/models` path, optional Custom Nodes, and Ollama models are properly configured.

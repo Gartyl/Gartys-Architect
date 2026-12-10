@@ -95,7 +95,7 @@
                     </div>
                 </div>
 
-                <div id="onboardingError" class="d-none mt-4 alert alert-danger border-danger text-start">
+                <div id="onboardingError" class="d-none mt-4 alert border-danger text-start" style="background-color: rgba(220, 53, 69, 0.12); color: #f1aeb5;">
                     <h6 class="fw-bold"><i class="bi bi-exclamation-triangle-fill"></i> <?= __('bien_015') ?></h6>
                     <p class="mb-3 small"><?= __('bien_016') ?></p>
                     <div class="d-flex justify-content-end gap-2">
@@ -204,8 +204,13 @@ function escanearServiciosOnboarding() {
             if (paths.length > 0) {
                 dirSugg.classList.remove('d-none');
                 dirSugg.innerHTML = `<span class="small text-secondary me-1">${ONB_I18N.dir_detected}</span>` +
-                    paths.map(p => `<button type="button" class="btn btn-outline-info py-0 px-2" style="font-size: 0.72rem;" onclick="aplicarRutaSugeridaOnboarding('${p.replace(/'/g, "\\'")}')"><i class="bi bi-folder-check"></i> ${p}</button>`).join('');
-            } else {
+                    
+					paths.map(p => {
+						const safeArg = p.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+						return `<button type="button" class="btn btn-outline-info py-0 px-2" style="font-size: 0.72rem;" onclick="aplicarRutaSugeridaOnboarding('${safeArg}')"><i class="bi bi-folder-check"></i> ${p}</button>`;
+					}).join('');
+			
+			} else {
                 dirSugg.classList.add('d-none');
                 dirSugg.innerHTML = '';
             }

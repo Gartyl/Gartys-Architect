@@ -18,16 +18,16 @@
                 
                 <a class="nav-link fw-bold text-info" href="galeria.php"><i class="bi bi-globe"></i> <?= __('menu_galeria') ?></a>
                 <a class="nav-link fw-bold text-light" href="historial.php"><i class="bi bi-clock-history"></i> <?= __('menu_historial') ?></a>
-                <a class="nav-link fw-bold text-success" href="#" onclick="abrirGestorModelos()"><i class="bi bi-database-fill-gear"></i> <?= __('menu_modelos') ?></a>
+                <a class="nav-link fw-bold text-success" href="#" onclick="event.preventDefault(); abrirGestorModelos();"><i class="bi bi-database-fill-gear"></i> <?= __('menu_modelos') ?></a>
                 
                 <div class="d-flex align-items-center gap-2 ms-lg-1">
-					<a href="https://ko-fi.com/bygarty" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-warning fw-bold" title="<?= __('tit_donar') ?>">
-						<i class="bi bi-cup-hot-fill"></i> <?= __('btn_donar') ?>
-					</a>
-					<button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#modalSoportePro" title="<?= __('tit_soporte') ?>">
-						<i class="bi bi-headset"></i> <?= __('btn_soporte') ?>
-					</button>
-				</div>
+                    <a href="https://ko-fi.com/bygarty" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-warning fw-bold" title="<?= __('tit_donar') ?>">
+                        <i class="bi bi-cup-hot-fill"></i> <?= __('btn_donar') ?>
+                    </a>
+                    <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#modalSoportePro" title="<?= __('tit_soporte') ?>">
+                        <i class="bi bi-headset"></i> <?= __('btn_soporte') ?>
+                    </button>
+                </div>
 
                 <?php if (defined('APP_MODE') && APP_MODE === 'servidor'): ?>
                     
@@ -37,7 +37,7 @@
 
                     <div class="dropdown ms-lg-2">
                         <button class="btn btn-sm btn-outline-secondary dropdown-toggle fw-bold border-0 text-light" type="button" id="menuUsuario" data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-person-circle text-primary"></i> <?= htmlspecialchars((empty($_SESSION['nick']) || $_SESSION['nick'] === 'Usuario') ? __('menu_user') : $_SESSION['nick']) ?>   
+                            <i class="bi bi-person-circle text-primary"></i> <?= htmlspecialchars((empty($_SESSION['nick']) || $_SESSION['nick'] === 'Usuario') ? __('menu_user') : $_SESSION['nick']) ?>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end bg-dark border-secondary shadow-lg text-center text-lg-start" aria-labelledby="menuUsuario">
                             <li>
@@ -74,12 +74,12 @@
                         }
 
                         if (is_dir($lang_dir)) {
-                            $archivos_lang = glob($lang_dir . '*.php');
-                                                                                                        
+                            $archivos_lang = glob($lang_dir . '*.php') ?: [];
+                            
                             $nombres_base = [
                                 'es' => '🇪🇸 Español',
                                 'en' => '🇬🇧 English',
-                                'ca' => '<img src="assets/img/ca.svg" alt="CAT" style="width: 20px; height: 20px; margin-left:-2px; margin-bottom: 1px; border-radius: 2px;">Català',
+                                'ca' => '<img src="assets/img/ca.svg" alt="CAT" style="width: 20px; height: 20px; margin-left:-2px; margin-right: 6px; margin-bottom: 1px; border-radius: 2px;">Català',
                                 'fr' => '🇫🇷 Français',
                                 'it' => '🇮🇹 Italiano',
                                 'de' => '🇩🇪 Deutsch',
@@ -91,9 +91,12 @@
                             foreach ($archivos_lang as $archivo) {
                                 $codigo_iso = basename($archivo, '.php');
                                 $nombre_mostrar = $nombres_visuales[$codigo_iso] ?? strtoupper($codigo_iso);
-                                                                
+                                
                                 $activo_class = (isset($lang) && $lang === $codigo_iso) ? 'fw-bold text-info' : '';
-                                echo '<li><a class="dropdown-item small ' . $activo_class . '" href="?lang=' . $codigo_iso . '">' . $nombre_mostrar . '</a></li>';
+                                $params_lang = $_GET;
+                                $params_lang['lang'] = $codigo_iso;
+                                $url_lang = '?' . http_build_query($params_lang);
+                                echo '<li><a class="dropdown-item small ' . $activo_class . '" href="' . htmlspecialchars($url_lang, ENT_QUOTES, 'UTF-8') . '">' . $nombre_mostrar . '</a></li>';
                             }
                         }
                         ?>

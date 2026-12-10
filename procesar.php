@@ -93,6 +93,7 @@ try {
         case 'liberar_vram':
         case 'generar_imagen':
         case 'get_rembg_models':
+        case 'get_ipa_models':
             require_once __DIR__ . '/modulos/api_gpu.php';
             break;
         case 'angel_guardia':

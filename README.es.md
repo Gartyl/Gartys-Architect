@@ -26,10 +26,11 @@ Bienvenido al repositorio oficial de **Garty's Architect**, tu centro de mando d
 ## ⚡ Características Principales
 
 * 💬 **Súper-Chat Multimodal Unificado y RAG:** Controla ComfyUI y Ollama desde una única interfaz en modo oscuro. Analiza documentos PDF/DOCX, realiza extracción OCR de alta precisión sobre imágenes, consulta internet en tiempo real con el motor **RAG Francotirador** (API de Wikipedia + DuckDuckGo Lite), personaliza roles de Chat y lanza renders a la GPU mediante comandos directos (`/img`, `/gpu`). ¡Despídete de los nodos espagueti!
-* 🎨 **Estudio Completo de Imagen Moderna:** Orquesta checkpoints clásicos (**SD 1.5, SDXL**) y arquitecturas DiT/desmembradas modernas (**Flux, Flux 2/3 Klein, Chroma, Z-Image, Anima, SD 3.5, Krea-2, Qwen-Image/Edit, Hunyuan Image, HiDream, MiniMax H3 Image, Fibo 2.0**) con Flow Shift universal, Presets Personales, ControlNet Studio, ADetailer, Inpainting/Outpainting y Escalado Clásico por bloques.
+* 🎨 **Estudio Completo de Imagen Moderna:** Orquesta checkpoints clásicos (**SD 1.5, SDXL**) y arquitecturas DiT/desmembradas modernas (**Flux, Flux 2/3 Klein, Chroma, Z-Image, Anima, SD 3.5, Krea-2, Qwen-Image/Edit, Hunyuan Image, HiDream, MiniMax H3 Image, Fibo 2.0**) con Flow Shift universal, Presets Personales, **ControlNet Studio**, **ADetailer**, **Lienzo de Inpainting/Outpainting**, **Escalado Clásico por bloques** y **Bandeja Multicarga** (hasta 9 imágenes según motor).
 * 🤖 **El Auto-Arquitecto (Enrutamiento Semántico en 1-Clic):** ¿No sabes qué modelo, resolución o CFG elegir? Escribe tu idea en lenguaje natural y pulsa la Varita Mágica. Tu LLM local lee las etiquetas semánticas de tus modelos instalados, selecciona el motor idóneo, ajusta la proporción, redacta el prompt técnico y dispara la GPU automáticamente.
-* 🎬 **Estudio de Vídeo Cinemático de Última Generación:** Orquestación nativa para **Wan 2.1/2.2, LTX-Video, Hunyuan Video y MiniMax H3** (incluyendo conmutación automática `.safetensors` / `.gguf`, puenteo inteligente de LoRAs, Fusión de Vídeo e inyección multimodal de hasta 9 imágenes de referencia en un mismo disparo).
-* 🔊 **Estudio Completo de Audio, Clonación de Voz y Foley:** Clona voces con **MiniMax H3 (20B)** (decodificación ultrarrápida de solo audio + recorte automático de silencios vía FFmpeg), **OmniVoice** (Modo Dual: Diseño Zero-Shot + Clonación por referencia), **IndexTTS-2** y **F5-TTS**. Genera efectos sonoros sincronizados con vídeo mediante **HunyuanVideo-Foley**, música con **Stable Audio** y partituras descriptivas con el **Maestro Musical IA**.
+* 🎬 **Estudio de Vídeo Cinemático de Última Generación:** Orquestación nativa para **Wan 2.1/2.2, LTX-Video, Hunyuan Video y MiniMax H3** — incluyendo conmutación automática `.safetensors` / `.gguf`, puenteo inteligente de LoRAs, Fusión de Vídeo, Semillas y Estilos de vídeo e inyección multimodal de referencias.
+* 🔊 **Estudio Completo de Audio, Clonación de Voz y Foley:** Clona voces con **MiniMax H3 (20B)** (decodificación ultrarrápida de solo audio + recorte automático de silencios vía FFmpeg), **OmniVoice** (Modo Dual: Diseño Zero-Shot + Clonación por referencia), **IndexTTS-2** y **F5-TTS** con gestor de Voces Guardadas. Genera efectos sonoros sincronizados con vídeo mediante **HunyuanVideo-Foley**, música con **Stable Audio**, partituras descriptivas con el **Maestro Musical IA** y sincronización labial con **Wav2Lip**.
+* 🧰 **Restauración, Post-Procesado y Productividad:** Flujos integrados para **SeedVR2** (restauración de imagen y vídeo), **AuraSR**, **LaMa Object Remover**, **ReActor (FaceSwap)**, **IP-Adapter / Flux Redux**, **IC-Light**, **DDColor** y **Rembg**, junto a procesado por **Carpeta Batch**, **Bucle Infinito (∞)**, **XY Lab**, **Benchmarks**, **Dado Sorpresa** y **Descargador integrado de Civitai**.
 * 🧠 **Historial Vectorial Semántico y Wildcards YAML:** Cada prompt y respuesta del chat se indexa automáticamente mediante *embeddings* locales (`nomic-embed-text`), permitiéndote buscar en tu historial por *significado y concepto*, no solo por palabras exactas. Soporta sintaxis dinámica `{a|b|c}` y árboles de comodines `.yaml`.
 * 🔋 **Monitor de Hardware en Vivo y Árbitro Inteligente de VRAM:** Supervisa GPU/VRAM/RAM en tiempo real y configura políticas `keep_alive` por modelo para que Ollama libere la VRAM al instante (`0s`) antes de que ComfyUI inicie un render pesado. Incluye actualizador OTA desde GitHub que protege tus archivos personales y borrado físico seguro (enviando los modelos obsoletos a la **Papelera de Reciclaje de Windows**).
 * 🌍 **Multilingüe y 100% Privado:** Soporte nativo en **Español, Inglés y Catalán** (con editor de traducciones en vivo integrado). Tus datos, tu hardware, tus reglas.
@@ -55,7 +56,7 @@ Dado que Garty's Architect se comunica directamente con tus instancias locales d
 
 Ponerlo en marcha lleva menos de un minuto — **sin editar archivos de configuración a mano**:
 
-1. Descarga el último archivo **`.zip` de Garty's Architect** desde la pestaña **[Releases](../../releases)**.
+1. Descarga el último archivo **`.zip` de Garty's Architect** desde la pestaña **[Releases](https://github.com/Gartyl/Gartys-Architect/releases)**.
 2. Descomprime el contenido en una carpeta no protegida de tu disco duro (ej. `C:\GartysArchitect\`). *Evita `C:\Archivos de programa\` para garantizar permisos de escritura para SQLite y la galería.*
 3. Asegúrate de tener **[Ollama](https://ollama.com)** (`11434`) y **ComfyUI** (`8188`) abiertos en segundo plano.
 4. Haz doble clic en **`GartysArchitect.exe`**. Creará automáticamente tu `config.php` local, arrancará el servidor FrankenPHP embebido y **abrirá tu navegador** en `http://localhost:8000` *(mantén abierta la ventana de consola mientras uses la aplicación)*.
@@ -103,18 +104,18 @@ Instálalos desde **ComfyUI Manager** según lo que necesites (junto con **FFmpe
 
 ---
 
-## 🚀 Estudio Completo Incluido — 100% Gratuito
+## 📖 Documentación Oficial y Wiki
 
-Todos los módulos de Garty's Architect están completamente desbloqueados desde el primer minuto para todo el mundo:
+Cada función —desde configurar modelos DiT/UNET desmembrados y dominar los 4 motores de clonación de voz hasta políticas de VRAM y solución de problemas— está documentada en la Wiki oficial:
 
-* **Estudio de Imagen y Arquitecturas:** Clásicas (**SD 1.5 y SDXL**) y modernas **Flux / DiT / Desmembradas** (Flux, Flux 2/3 Klein, Chroma, Z-Image, Anima, SD 3.5, Krea-2, Qwen-Image/Edit, Hunyuan Image, HiDream, MiniMax H3 Image, Fibo 2.0) con Flow Shift, Presets Personales, **ControlNet Studio**, **Reparador (ADetailer)**, **Lienzo de Inpainting y Outpainting**, **Escalado Clásico por bloques** y **Bandeja Multicarga** (hasta 9 imágenes según motor).
-* **Estudio de Vídeo Cinemático:** **Wan 2.1/2.2, LTX-Video, Hunyuan Video y MiniMax H3**, Fusión de Vídeo y Semillas y Estilos de vídeo.
-* **Suite Completa de Audio y Clonación de Voz:** **Clonación Vocal MiniMax H3 (20B), OmniVoice Modo Dual, IndexTTS-2, F5-TTS**, gestor de Voces Guardadas, **HunyuanVideo-Foley, Stable Audio, Maestro Musical IA y Wav2Lip**.
-* **Auto-Arquitecto y Productividad Avanzada:** **Auto-Arquitecto semántico en 1-Clic**, procesado por **Carpeta Batch**, **Bucle Infinito (∞)**, **XY Lab**, **Benchmarks** y **Descargador integrado de Civitai**.
-* **Restauración y Post-Procesado:** **SeedVR2** (restauración de imagen y vídeo), **AuraSR**, **LaMa Object Remover**, **ReActor (FaceSwap)**, **IP-Adapter / Flux Redux**, **IC-Light**, **DDColor** y **Rembg**.
-* **Súper-Chat y Sistema:** Chat Multimodal, Personalidades de Chat personalizables, búsqueda web RAG Francotirador, análisis de Documentos/OCR, Arquitecto de Prompts, Dado Sorpresa, Prompts Dinámicos/Wildcards, Historial Vectorial Semántico (`nomic-embed-text`), Monitor de Hardware/VRAM en vivo, Onboarding Inteligente en 1-Clic, base de datos portátil SQLite e interfaz multilingüe (ES/EN/CA).
+👉 **[Lee el Manual Técnico Completo en la Wiki Oficial](https://github.com/Gartyl/Gartys-Architect/wiki)**
 
-👉 **[Descarga el último `.zip` desde Releases](../../releases)**
+---
+
+## 🔮 Hoja de Ruta (Roadmap)
+
+* **Evolución Continua de Motores:** Integración desde el primer día de las nuevas arquitecturas abiertas de imagen, vídeo y audio.
+* **Edición Servidor (Server Edition):** Versión dedicada multiusuario pensada para redes de estudio, con soporte para MySQL/MariaDB, permisos por roles, galerías compartidas y registros de auditoría.
 
 ---
 
@@ -126,21 +127,6 @@ Garty's Architect se desarrolla de forma independiente y se ofrece **100% gratis
 
 ---
 
-## 📖 Documentación Oficial y Wiki
-
-Cada función —desde configurar modelos DiT/UNET desmembrados y dominar los 4 motores de clonación de voz hasta políticas de VRAM y solución de problemas— está documentada en la Wiki oficial:
-
-👉 **[Lee el Manual Técnico Completo en la Wiki Oficial](../../wiki)**
-
----
-
-## 🔮 Hoja de Ruta (Roadmap)
-
-* **Evolución Continua de Motores:** Integración desde el primer día de las nuevas arquitecturas abiertas de imagen, vídeo y audio.
-* **Edición Servidor (Server Edition):** Versión dedicada multiusuario pensada para redes de estudio, con soporte para MySQL/MariaDB, permisos por roles, galerías compartidas y registros de auditoría.
-
----
-
 ## 🐛 Reporte de Errores y Sugerencias
 
-¿Tienes una idea o has encontrado un bug? Abre un ticket en **[Issues](../../issues)**. Antes de reportar un fallo de renderizado, verifica en la [Wiki de Solución de Problemas](../../wiki) que tu ruta `ComfyUI/models`, los Custom Nodes opcionales y los modelos de Ollama estén correctamente configurados.
+¿Tienes una idea o has encontrado un bug? Abre un ticket en **[Issues](https://github.com/Gartyl/Gartys-Architect/issues)**. Antes de reportar un fallo de renderizado, verifica en la [Wiki de Solución de Problemas](https://github.com/Gartyl/Gartys-Architect/wiki) que tu ruta `ComfyUI/models`, los Custom Nodes opcionales y los modelos de Ollama estén correctamente configurados.
