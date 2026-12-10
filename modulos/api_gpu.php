@@ -514,6 +514,88 @@ function inyectarNodosRefModsMiniMax(&$workflow, $cond_ref, $refmods_list, $rete
 }
 
 // ==============================================================================
+// --- HELPER: EXTRACTOR DE ÚLTIMOS N FOTOGRAMAS EXACTOS (INERCIA MINIMAX H3) ---
+// ==============================================================================
+function extraerUltimosFotogramasClip(string $rutaVideo, string $rutaSalidaMp4, int $numFrames = 5): bool {
+    $numFrames = max(5, $numFrames);
+    $vf = "reverse,trim=end_frame={$numFrames},reverse,setpts=N/(24*TB)";
+
+    // Intento rápido leyendo solo el último 1.5s del vídeo
+    $cmd = sprintf(
+        'ffmpeg -y -sseof -1.5 -i %s -vf %s -r 24 -frames:v %d -c:v libx264 -pix_fmt yuv420p -an -preset ultrafast -crf 15 %s 2>&1',
+        escapeshellarg($rutaVideo),
+        escapeshellarg($vf),
+        $numFrames,
+        escapeshellarg($rutaSalidaMp4)
+    );
+    exec($cmd, $out, $code);
+
+    // Fallback para vídeos muy cortos (< 1.5s) donde -sseof puede fallar
+    if ($code !== 0 || !file_exists($rutaSalidaMp4) || filesize($rutaSalidaMp4) < 500) {
+        @unlink($rutaSalidaMp4);
+        $cmdFallback = sprintf(
+            'ffmpeg -y -i %s -vf %s -r 24 -frames:v %d -c:v libx264 -pix_fmt yuv420p -an -preset ultrafast -crf 15 %s 2>&1',
+            escapeshellarg($rutaVideo),
+            escapeshellarg($vf),
+            $numFrames,
+            escapeshellarg($rutaSalidaMp4)
+        );
+        exec($cmdFallback, $out2, $code);
+    }
+
+    return ($code === 0 && file_exists($rutaSalidaMp4) && filesize($rutaSalidaMp4) > 500);
+}
+
+// ==============================================================================
+// --- HELPER: AUTO-RECORTE DE SOLAPAMIENTO INICIAL EN CONTINUACIONES (MINIMAX) -
+// ==============================================================================
+if (!function_exists('recortarSolapamientoVideoBinario')) {
+    function recortarSolapamientoVideoBinario(string $mp4Binary, int $frames = 5, float $fps = 24.0): string {
+        if ($frames <= 0 || strlen($mp4Binary) < 1000) {
+            return $mp4Binary;
+        }
+
+        $tmpIn  = sys_get_temp_dir() . '/mm_trim_in_' . uniqid() . '.mp4';
+        $tmpOut = sys_get_temp_dir() . '/mm_trim_out_' . uniqid() . '.mp4';
+        file_put_contents($tmpIn, $mp4Binary);
+
+        $startSec = number_format($frames / max(1.0, $fps), 6, '.', '');
+        $vf = "trim=start_frame={$frames},setpts=PTS-STARTPTS";
+        $af = "atrim=start={$startSec},asetpts=PTS-STARTPTS";
+
+        // Intento 1: recorte exacto de vídeo + audio sincronizado
+        $cmd = sprintf(
+            'ffmpeg -y -i %s -vf %s -af %s -c:v libx264 -pix_fmt yuv420p -crf 19 -preset fast -c:a aac -b:a 192k -movflags +faststart %s 2>&1',
+            escapeshellarg($tmpIn),
+            escapeshellarg($vf),
+            escapeshellarg($af),
+            escapeshellarg($tmpOut)
+        );
+        exec($cmd, $out, $code);
+
+        // Fallback si el vídeo no trae pista de audio
+        if ($code !== 0 || !file_exists($tmpOut) || filesize($tmpOut) < 1000) {
+            @unlink($tmpOut);
+            $cmdNoAud = sprintf(
+                'ffmpeg -y -i %s -vf %s -an -c:v libx264 -pix_fmt yuv420p -crf 19 -preset fast -movflags +faststart %s 2>&1',
+                escapeshellarg($tmpIn),
+                escapeshellarg($vf),
+                escapeshellarg($tmpOut)
+            );
+            exec($cmdNoAud, $out2, $code);
+        }
+
+        $resultado = ($code === 0 && file_exists($tmpOut) && filesize($tmpOut) > 1000)
+            ? (file_get_contents($tmpOut) ?: $mp4Binary)
+            : $mp4Binary;
+
+        @unlink($tmpIn);
+        @unlink($tmpOut);
+        return $resultado;
+    }
+}
+
+// ==============================================================================
 // --- HELPER: COMPOSICIÓN NATIVA POR MÁSCARA (SIN IMPACT PACK / DETAILER) ---
 // ==============================================================================
 function inyectarComposicionMascaraNativa(&$workflow, $dest_img_ref, $src_img_ref, $mask_ref, $mask_blur = 4, $prefix = 'nmask_') {
@@ -1185,29 +1267,47 @@ if ($action === 'generar_imagen') {
     
     // Image2Image & Outpainting
     // --- 1. CAPTURA DE IMAGEN INICIAL (EXTRACTOR HÍBRIDO LTX CLIP / I2V FRAME) ---
-    $previous_video = $_POST['previous_video'] ?? null;
-    $is_chain_chunk = false; // Bandera para saber si es clip MP4 autoregresivo (LTX)
-    $es_ltx_chain   = (stripos($model_path, 'ltx') !== false);
-    
+    $previous_video       = $_POST['previous_video'] ?? null;
+    $is_chain_chunk       = false; // Bandera para saber si es clip MP4 autoregresivo (LTX / MiniMax 5-frame guide)
+    $es_ltx_chain         = (stripos($model_path, 'ltx') !== false);
+    $es_minimax_vid_chain = (stripos($model_path, 'minimax') !== false && stripos($model_path, 'image') === false && $selector === '[VIDEO]');
+
     if (!empty($previous_video)) {
         $real_vid_path = __DIR__ . '/../galeria/' . basename($previous_video);
         if (file_exists($real_vid_path)) {
             if ($es_ltx_chain) {
                 // 🌟 RUTA LTX: Extraemos el último MEDIO SEGUNDO (inercia) en MP4 para VHS_LoadVideo
-                $is_chain_chunk = true; 
+                $is_chain_chunk = true;
                 $tmp_clip = sys_get_temp_dir() . '/ltx_context_' . uniqid() . '.mp4';
                 exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($real_vid_path) . " -c:v libx264 -an -preset ultrafast -crf 18 " . escapeshellarg($tmp_clip) . " 2>&1");
-                
+
                 if (file_exists($tmp_clip)) {
                     $init_image_base64 = base64_encode(file_get_contents($tmp_clip));
                     @unlink($tmp_clip);
                 }
+            } elseif ($es_minimax_vid_chain) {
+                // 🌟 RUTA MINIMAX H3: Extraemos los ÚLTIMOS 5 FOTOGRAMAS exactos (regla 17k+5) para MiniMaxH3AddGuide
+                $tmp_clip = sys_get_temp_dir() . '/mm_context5_' . uniqid() . '.mp4';
+                if (extraerUltimosFotogramasClip($real_vid_path, $tmp_clip, 5)) {
+                    $is_chain_chunk = true;
+                    $init_image_base64 = base64_encode(file_get_contents($tmp_clip));
+                    @unlink($tmp_clip);
+                } else {
+                    // Fallback seguro a 1 fotograma PNG si el clip tiene menos de 5 frames o falla FFmpeg
+                    $is_chain_chunk = false;
+                    $tmp_frame = sys_get_temp_dir() . '/chain_frame_' . uniqid() . '.png';
+                    exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($real_vid_path) . " -update 1 -q:v 1 " . escapeshellarg($tmp_frame) . " 2>&1");
+                    if (file_exists($tmp_frame)) {
+                        $init_image_base64 = base64_encode(file_get_contents($tmp_frame));
+                        @unlink($tmp_frame);
+                    }
+                }
             } else {
-                // 🌟 RUTA WAN / MINIMAX / COGVIDEO / HUNYUAN: Extraemos el ÚLTIMO FOTOGRAMA exacto en PNG para LoadImage
+                // 🌟 RUTA WAN / COGVIDEO / HUNYUAN: Extraemos el ÚLTIMO FOTOGRAMA exacto en PNG para LoadImage
                 $is_chain_chunk = false;
                 $tmp_frame = sys_get_temp_dir() . '/chain_frame_' . uniqid() . '.png';
-                exec("ffmpeg -y -sseof -0.1 -i " . escapeshellarg($real_vid_path) . " -frames:v 1 -update 1 " . escapeshellarg($tmp_frame) . " 2>&1");
-                
+                exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($real_vid_path) . " -update 1 -q:v 1 " . escapeshellarg($tmp_frame) . " 2>&1");
+
                 if (file_exists($tmp_frame)) {
                     $init_image_base64 = base64_encode(file_get_contents($tmp_frame));
                     @unlink($tmp_frame);
@@ -1293,12 +1393,58 @@ if ($action === 'generar_imagen') {
             $imgData = explode('base64,', $imgData)[1];
         }
         $is_video = ($is_chain_chunk || $es_video_manual);
-		
-		$extension = $is_video ? 'mp4' : 'png';
-		$mime_type = $is_video ? 'video/mp4' : 'image/png';
-        
-        $tmp_file = sys_get_temp_dir() . '/upload_media_' . uniqid() . '.' . $extension;
-        file_put_contents($tmp_file, base64_decode($imgData));
+
+        // Si se sube un MP4 manualmente en MiniMax/Wan/Hunyuan/CogVideo (no LTX, no SeedVR2, no Rembg puro),
+        // extraemos su último fotograma exacto en PNG para continuar el vídeo sin reiniciar desde el frame 0
+        $es_pure_rembg_pre  = filter_var($_POST['remove_background'] ?? 'false', FILTER_VALIDATE_BOOLEAN)
+                              && filter_var($_POST['pure_rembg'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
+        $es_seedvr2_pre     = (stripos($model_path, 'seedvr2') !== false);
+        $extraer_ultimo_mp4 = ($es_video_manual && !$es_ltx_chain && !$es_seedvr2_pre && !$es_pure_rembg_pre);
+
+        if ($extraer_ultimo_mp4) {
+            $tmp_vid_in = sys_get_temp_dir() . '/upload_vid_in_' . uniqid() . '.mp4';
+            file_put_contents($tmp_vid_in, base64_decode($imgData));
+
+            if ($es_minimax_vid_chain) {
+                // MiniMax H3 Vídeo: recortamos exactamente los últimos 5 fotogramas en MP4 para MiniMaxH3AddGuide
+                $tmp_file = sys_get_temp_dir() . '/upload_media_' . uniqid() . '.mp4';
+                if (extraerUltimosFotogramasClip($tmp_vid_in, $tmp_file, 5)) {
+                    $is_video  = true;
+                    $extension = 'mp4';
+                    $mime_type = 'video/mp4';
+                } else {
+                    @unlink($tmp_file);
+                    $tmp_file = sys_get_temp_dir() . '/upload_media_' . uniqid() . '.png';
+                    exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($tmp_vid_in) . " -update 1 -q:v 1 " . escapeshellarg($tmp_file) . " 2>&1");
+                    $is_video  = false;
+                    $extension = 'png';
+                    $mime_type = 'image/png';
+                }
+                @unlink($tmp_vid_in);
+            } else {
+                // Wan / Hunyuan / CogVideo: último fotograma en PNG
+                $tmp_file = sys_get_temp_dir() . '/upload_media_' . uniqid() . '.png';
+                exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($tmp_vid_in) . " -update 1 -q:v 1 " . escapeshellarg($tmp_file) . " 2>&1");
+                @unlink($tmp_vid_in);
+
+                if (file_exists($tmp_file) && filesize($tmp_file) > 0) {
+                    $is_video  = false;
+                    $extension = 'png';
+                    $mime_type = 'image/png';
+                } else {
+                    @unlink($tmp_file);
+                    $extension = 'mp4';
+                    $mime_type = 'video/mp4';
+                    $tmp_file  = sys_get_temp_dir() . '/upload_media_' . uniqid() . '.mp4';
+                    file_put_contents($tmp_file, base64_decode($imgData));
+                }
+            }
+        } else {
+            $extension = $is_video ? 'mp4' : 'png';
+            $mime_type = $is_video ? 'video/mp4' : 'image/png';
+            $tmp_file  = sys_get_temp_dir() . '/upload_media_' . uniqid() . '.' . $extension;
+            file_put_contents($tmp_file, base64_decode($imgData));
+        }
         $cfile = function_exists('curl_file_create') ? curl_file_create($tmp_file, $mime_type, 'init_media.' . $extension) : '@' . realpath($tmp_file);
         
         $ch_img = curl_init(COMFY_URL . '/upload/image');
@@ -2401,27 +2547,21 @@ if ($action === 'generar_imagen') {
                 $workflow["149"]["inputs"]["model"] = [$last_lora_mm, 0];
             }
 
-            // --- INYECCIÓN MULTIMODAL MINIMAX H3 (Imágenes + Voz Clonada Nativa) ---
-            $tiene_multimodal = false;
+            // --- INYECCIÓN MULTIMODAL E I2V REAL EN MINIMAX H3 ---
+            unset($workflow["130"]); // Nodo CreateVideo sin uso (el guardado lo hace VHS_VideoCombine 142)
 
-            // 1. ¿Hay imagen principal que NO provenga de la bandeja? (Image-to-Video clásico)
+            // 1. ¿Hay imagen/fotograma principal en el visor que NO provenga de la bandeja? (I2V / Continuación)
             $foto_principal = null;
             if (!empty($comfy_image_filename) && $comfy_image_filename !== "none" && $init_image_base64 !== "TRAY_IMAGE_USED") {
                 $foto_principal = $comfy_image_filename;
-                $tiene_multimodal = true;
             }
 
-            // 2. ¿Hay imágenes en la bandeja multicarga? (Referenciación Múltiple)
-            $fotos_bandeja = [];
-            if (!empty($tray_comfy_filenames)) {
-                $fotos_bandeja = $tray_comfy_filenames;
-                $tiene_multimodal = true;
-            }
+            // 2. ¿Hay imágenes de referencia en la bandeja multicarga?
+            $fotos_bandeja = !empty($tray_comfy_filenames) ? $tray_comfy_filenames : [];
 
             // 3. ¿Hay clonación de voz nativa con MiniMax H3 en el panel de Audio Pro?
             $ref_file_minimax_vid = '';
             if ($es_voz_nativa_mm && !empty($ref_file_pro)) {
-                $tiene_multimodal = true;
                 $ref_file_minimax_vid = $ref_file_pro;
 
                 // ✂️ Recorte automático FFmpeg a 4.5s igual que en api_audio.php para clonar limpio y sin silencios
@@ -2433,12 +2573,12 @@ if ($action === 'generar_imagen') {
                 if (file_exists($ruta_origen_voz)) {
                     $tmp_trim = sys_get_temp_dir() . '/mm_vid_trim_' . uniqid() . '.wav';
                     shell_exec("ffmpeg -y -i " . escapeshellarg($ruta_origen_voz) . " -af silenceremove=start_periods=1:start_silence=0.1:start_threshold=-45dB -t 4.5 -acodec pcm_s16le -ar 24000 " . escapeshellarg($tmp_trim));
-                    
+
                     if (file_exists($tmp_trim) && filesize($tmp_trim) > 1000) {
-                        $cfile_trim = function_exists('curl_file_create') 
-                            ? curl_file_create($tmp_trim, 'audio/wav', 'mm_voice_sample.wav') 
+                        $cfile_trim = function_exists('curl_file_create')
+                            ? curl_file_create($tmp_trim, 'audio/wav', 'mm_voice_sample.wav')
                             : '@' . realpath($tmp_trim);
-                        
+
                         $ch_trim = curl_init(COMFY_URL . '/upload/image');
                         curl_setopt($ch_trim, CURLOPT_POST, true);
                         curl_setopt($ch_trim, CURLOPT_POSTFIELDS, [
@@ -2458,28 +2598,37 @@ if ($action === 'generar_imagen') {
                 }
             }
 
-            if ($tiene_multimodal) {
-                // Modificamos el Nodo Base a la arquitectura ReferenceToVideo (soporta ref_images y ref_audios)
+            $hay_dialogo_mm = !empty(trim($prompt_audio ?? ''))
+                || strpos($posPrompt ?? '', '"') !== false
+                || stripos($posPrompt ?? '', '<Voice') !== false
+                || stripos($posPrompt ?? '', '(S1)') !== false;
+
+            $necesita_ref_audio = (!empty($ref_file_minimax_vid) && $hay_dialogo_mm);
+            $usa_reference_node = (!empty($fotos_bandeja) || $necesita_ref_audio);
+            $anclar_con_guide   = false;
+
+            if ($usa_reference_node) {
+                // Hay referencias en bandeja o voz clonada: usamos ReferenceToVideo solo para esas referencias
                 $workflow["131"]["class_type"] = "MiniMaxH3ReferenceToVideo";
-                
-                unset($workflow["131"]["inputs"]["image"]);
-                unset($workflow["131"]["inputs"]["images"]);
-                unset($workflow["131"]["inputs"]["first_frame"]);
+
+                unset(
+                    $workflow["131"]["inputs"]["image"],
+                    $workflow["131"]["inputs"]["images"],
+                    $workflow["131"]["inputs"]["first_frame"],
+                    $workflow["131"]["inputs"]["last_frame"]
+                );
 
                 $workflow["131"]["inputs"]["audio_vae"] = ["120", 0];
-                $workflow["131"]["inputs"]["ref_image_size"] = "max"; 
+                $workflow["131"]["inputs"]["ref_image_size"] = "max";
 
-                $indice_conector = 0;
-
-                // A) Conectamos la foto principal DIRECTAMENTE al nodo de vídeo
+                // A) Si hay imagen/fotograma principal, la cargamos aparte para anclarla en frame_idx 0 con MiniMaxH3AddGuide
                 if ($foto_principal) {
-                    $node_img_prin = "131_prin_load";
-                    $workflow[$node_img_prin] = ["inputs" => ["image" => $foto_principal, "upload" => "image"], "class_type" => "LoadImage"];
-                    $workflow["131"]["inputs"]["ref_images.ref_image_" . $indice_conector] = [$node_img_prin, 0];
-                    $indice_conector++;
+                    $workflow["131_prin_load"] = ["inputs" => ["image" => $foto_principal, "upload" => "image"], "class_type" => "LoadImage"];
+                    $anclar_con_guide = true;
                 }
 
-                // B) Conectamos el resto de fotos de la bandeja DIRECTAMENTE
+                // B) Conectamos únicamente las fotos de la bandeja como referencias visuales
+                $indice_conector = 0;
                 foreach ($fotos_bandeja as $tray_filename) {
                     if ($indice_conector > 8) break;
                     $node_img_tray = "131_tray_load_" . $indice_conector;
@@ -2488,34 +2637,35 @@ if ($action === 'generar_imagen') {
                     $indice_conector++;
                 }
 
-               // C) Conectamos la Muestra de Voz Clonada a ref_audios.ref_audio_0 solo si hay indicio de diálogo
-                $hay_dialogo_mm = !empty(trim($prompt_audio ?? ''))
-                    || strpos($posPrompt ?? '', '"') !== false
-                    || stripos($posPrompt ?? '', '<Voice') !== false
-                    || stripos($posPrompt ?? '', '(S1)') !== false;
-
-                if (!empty($ref_file_minimax_vid) && $hay_dialogo_mm) {
+                // C) Conectamos la muestra de voz clonada si hay diálogo
+                if ($necesita_ref_audio) {
                     $workflow["131_audio_load"] = [
                         "inputs" => ["audio" => $ref_file_minimax_vid],
                         "class_type" => "LoadAudio"
                     ];
                     $workflow["131"]["inputs"]["ref_audios.ref_audio_0"] = ["131_audio_load", 0];
                 }
+            } elseif ($foto_principal) {
+                $workflow["131_prin_load"] = ["inputs" => ["image" => $foto_principal, "upload" => "image"], "class_type" => "LoadImage"];
+                if (!empty($is_video)) {
+                    // Continuación de vídeo (5 frames MP4 -> VHS_LoadVideo en EJECUTAR_COMFYUI): anclamos con MiniMaxH3AddGuide
+                    $anclar_con_guide = true;
+                } else {
+                    // I2V clásico desde foto estática: mantenemos MiniMaxH3ImageToVideo y anclamos first_frame
+                    $workflow["131"]["inputs"]["first_frame"] = ["131_prin_load", 0];
+                }
             }
 
-            /// 🗣️ INYECCIÓN RESPETUOSA DEL GUION (Control total del usuario)
+            // 🗣️ INYECCIÓN RESPETUOSA DEL GUION (Control total del usuario)
             if ($es_voz_nativa_mm && !empty($prompt_audio)) {
                 $prompt_audio_limpio = trim($prompt_audio);
                 $prompt_usuario = trim($posPrompt);
 
                 if (stripos($prompt_usuario, '{GUION}') !== false) {
-                    // El usuario eligió el punto exacto donde va el diálogo
                     $workflow["131"]["inputs"]["prompt"] = str_ireplace('{GUION}', "\"{$prompt_audio_limpio}\"", $prompt_usuario);
                 } elseif (strpos($prompt_usuario, '"') !== false) {
-                    // El usuario ya escribió su propio diálogo con comillas en el prompt principal: no tocamos nada
                     $workflow["131"]["inputs"]["prompt"] = $prompt_usuario;
                 } else {
-                    // Solo si no hay diálogo ni marcador en el prompt principal, lo añadimos al final sin alterar el texto del usuario
                     $etiqueta_voz = !empty($ref_file_minimax_vid) ? "<Voice 1>" : "The character";
                     $instruccion_habla = "{$etiqueta_voz} says: \"{$prompt_audio_limpio}\".";
                     $workflow["131"]["inputs"]["prompt"] = !empty($prompt_usuario)
@@ -2565,8 +2715,8 @@ if ($action === 'generar_imagen') {
                     }
                 }
             }
-			
-			// 🧩 INYECCIÓN DE REFMODS (MiniMax H3 Vídeo)
+
+            // 🧩 INYECCIÓN DE REFMODS (MiniMax H3 Vídeo)
             if (!empty($refmods_activos) && isset($workflow["126"]["inputs"]["conditioning"])) {
                 $workflow["126"]["inputs"]["conditioning"] = inyectarNodosRefModsMiniMax(
                     $workflow,
@@ -2577,7 +2727,26 @@ if ($action === 'generar_imagen') {
                     'mm_vid_rm_'
                 );
             }
-			
+
+            // 📌 ANCLAJE REAL DEL FOTOGRAMA 0 (frame_idx = 0) CON MiniMaxH3AddGuide
+            if ($anclar_con_guide && isset($workflow["126"]["inputs"]["conditioning"])) {
+                $workflow["131_guide"] = [
+                    "inputs" => [
+                        "positive"  => $workflow["126"]["inputs"]["conditioning"],
+                        "latent"    => ["131", 1],
+                        "frame_idx" => 0,
+                        "vae"       => ["119", 0],
+                        "image"     => ["131_prin_load", 0]
+                    ],
+                    "class_type" => "MiniMaxH3AddGuide"
+                ];
+                $workflow["126"]["inputs"]["conditioning"] = ["131_guide", 0];
+
+                if (!empty($is_video)) {
+                    $trim_overlap_frames = 5;
+                }
+            }
+
             if (isset($workflow["142"]["inputs"])) {
                 $workflow["142"]["inputs"]["filename_prefix"] = "byGartyVideo";
             }
@@ -6547,7 +6716,8 @@ if ($action === 'generar_imagen') {
            'prompt_id' => $prompt_id,
            'historial_id' => $historial_id,
            'user_id' => $user_id,
-           'image_format' => $formato_angel
+           'image_format' => $formato_angel,
+           'trim_frames' => intval($trim_overlap_frames ?? 0)
        ]);
        
        $ch_angel = curl_init();
@@ -6774,8 +6944,13 @@ if ($action === 'generar_imagen') {
         }
         $meta_json = json_encode($meta_json_array, JSON_UNESCAPED_UNICODE);
         
-        // 🌟 INYECCIÓN UNIFICADA DE METADATOS CIVITAI (PNG, WEBP y MP4)
+        // ✂️ AUTO-RECORTE DE 5 FRAMES EN CONTINUACIONES MINIMAX H3 (antes de inyectar metadatos)
         $ext_low = strtolower($ext);
+        if ($ext_low === 'mp4' && !empty($trim_overlap_frames) && intval($trim_overlap_frames) > 0) {
+            $img_binary = recortarSolapamientoVideoBinario($img_binary, intval($trim_overlap_frames), 24.0);
+        }
+
+        // 🌟 INYECCIÓN UNIFICADA DE METADATOS CIVITAI (PNG, WEBP y MP4)
         if ($ext_low === 'png' && function_exists('inyectarMetadatosCivitaiPNG')) {
             $img_binary = inyectarMetadatosCivitaiPNG($img_binary, $historial_id, $pdo);
         } elseif ($ext_low === 'webp' && function_exists('inyectarMetadatosCivitaiWebP')) {

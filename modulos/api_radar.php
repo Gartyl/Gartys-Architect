@@ -3,6 +3,72 @@
 // --- MÓDULO RADAR: EL ÁNGEL DE LA GUARDIA Y ESTADO DE COLAS ---
 // ==============================================================================
 
+if (!function_exists('recortarSolapamientoVideoBinario')) {
+    function recortarSolapamientoVideoBinario(string $mp4Binary, int $frames = 5, float $fps = 24.0): string {
+        if ($frames <= 0 || strlen($mp4Binary) < 1000) {
+            return $mp4Binary;
+        }
+
+        $tmpIn  = sys_get_temp_dir() . '/mm_trim_in_' . uniqid() . '.mp4';
+        $tmpOut = sys_get_temp_dir() . '/mm_trim_out_' . uniqid() . '.mp4';
+        file_put_contents($tmpIn, $mp4Binary);
+
+        $startSec = number_format($frames / max(1.0, $fps), 6, '.', '');
+        $vf = "trim=start_frame={$frames},setpts=PTS-STARTPTS";
+        $af = "atrim=start={$startSec},asetpts=PTS-STARTPTS";
+
+        $cmd = sprintf(
+            'ffmpeg -y -i %s -vf %s -af %s -c:v libx264 -pix_fmt yuv420p -crf 19 -preset fast -c:a aac -b:a 192k -movflags +faststart %s 2>&1',
+            escapeshellarg($tmpIn),
+            escapeshellarg($vf),
+            escapeshellarg($af),
+            escapeshellarg($tmpOut)
+        );
+        exec($cmd, $out, $code);
+
+        if ($code !== 0 || !file_exists($tmpOut) || filesize($tmpOut) < 1000) {
+            @unlink($tmpOut);
+            $cmdNoAud = sprintf(
+                'ffmpeg -y -i %s -vf %s -an -c:v libx264 -pix_fmt yuv420p -crf 19 -preset fast -movflags +faststart %s 2>&1',
+                escapeshellarg($tmpIn),
+                escapeshellarg($vf),
+                escapeshellarg($tmpOut)
+            );
+            exec($cmdNoAud, $out2, $code);
+        }
+
+        $resultado = ($code === 0 && file_exists($tmpOut) && filesize($tmpOut) > 1000)
+            ? (file_get_contents($tmpOut) ?: $mp4Binary)
+            : $mp4Binary;
+
+        @unlink($tmpIn);
+        @unlink($tmpOut);
+        return $resultado;
+    }
+}
+
+if (!function_exists('detectarTrimSolapamientoMiniMax')) {
+    function detectarTrimSolapamientoMiniMax(int $historial_id, int $fallback = 0): int {
+        if ($fallback > 0) {
+            return $fallback;
+        }
+        if ($historial_id <= 0) {
+            return 0;
+        }
+        $wf_path = __DIR__ . '/../galeria/workflow_' . $historial_id . '.json';
+        if (!is_file($wf_path)) {
+            return 0;
+        }
+        $wf = json_decode((string)@file_get_contents($wf_path), true);
+        if (!is_array($wf)) {
+            return 0;
+        }
+        $tiene_guide = (($wf['131_guide']['class_type'] ?? '') === 'MiniMaxH3AddGuide');
+        $es_clip_vid = (($wf['131_prin_load']['class_type'] ?? '') === 'VHS_LoadVideo');
+        return ($tiene_guide && $es_clip_vid) ? 5 : 0;
+    }
+}
+
 if ($action === 'angel_guardia') {
     ignore_user_abort(true);
     set_time_limit(1800); // 30 Minutos de vida independiente para vídeos pesados
@@ -162,6 +228,10 @@ if ($action === 'angel_guardia') {
                             } elseif (strtolower($ext) === 'webp') {
                                 $file_data = inyectarMetadatosCivitaiWebP($file_data, $historial_id, $pdo);
                             } elseif (strtolower($ext) === 'mp4') {
+                                $trim_mm = detectarTrimSolapamientoMiniMax($historial_id, intval($_POST['trim_frames'] ?? 0));
+                                if ($trim_mm > 0) {
+                                    $file_data = recortarSolapamientoVideoBinario($file_data, $trim_mm, 24.0);
+                                }
                                 $file_data = inyectarMetadatosCivitaiMP4($file_data, $historial_id, $pdo);
                             }
 
@@ -433,6 +503,10 @@ if ($action === 'check_ticket') {
                     } elseif (strtolower($ext) === 'webp') {
                         $file_data = inyectarMetadatosCivitaiWebP($file_data, $historial_id, $pdo);
                     } elseif (strtolower($ext) === 'mp4') {
+                        $trim_mm = detectarTrimSolapamientoMiniMax($historial_id);
+                        if ($trim_mm > 0) {
+                            $file_data = recortarSolapamientoVideoBinario($file_data, $trim_mm, 24.0);
+                        }
                         $file_data = inyectarMetadatosCivitaiMP4($file_data, $historial_id, $pdo);
                     }
 

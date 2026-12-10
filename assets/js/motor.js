@@ -1477,8 +1477,9 @@ if (mainImageInput) {
 
         if (file.type.startsWith('image/')) {
             const reader = new FileReader();
-            reader.onload = (e) => { 
-                setBaseImageFromDataUrl(e.target.result, file.name); 
+            reader.onload = (e) => {
+                window.currentVideoBase64 = null;
+                setBaseImageFromDataUrl(e.target.result, file.name);
             };
             reader.readAsDataURL(file);
         } else if (file.type.startsWith('video/')) {
@@ -1528,12 +1529,12 @@ if (mainImageInput) {
                 if (videoElement.duration === Infinity) {
                     videoElement.currentTime = 1e6;
                     videoElement.onseeked = () => {
-                        videoElement.currentTime = Math.max(0, videoElement.duration - 0.5);
+                        videoElement.currentTime = Math.max(0, videoElement.duration - 0.05);
                         videoElement.onseeked = renderBadge;
                     };
                 } else {
                     const dur = videoElement.duration;
-                    videoElement.currentTime = (Number.isFinite(dur) && dur > 0) ? dur - 0.5 : 0.5;
+                    videoElement.currentTime = (Number.isFinite(dur) && dur > 0) ? Math.max(0, dur - 0.05) : 0;
                     videoElement.onseeked = renderBadge;
                 }
             };
@@ -2556,7 +2557,9 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
     // 🛑 ESCUDO FRONTEND: Si estamos en Visión o Chat, ignoramos la imagen residual para forzar Text-To-Image
     if (activeSelector !== '[CHAT]' && document.getElementById('imgPreviewContainer') && document.getElementById('imgPreviewContainer').style.display !== 'none' && typeof currentImageBase64 !== 'undefined' && currentImageBase64) {
         const esPureRembgActivo = Boolean(document.getElementById('rembgToggle')?.checked && document.getElementById('pureRembgToggle')?.checked);
-        if ((esModeloSeedVR2Activo() || esPureRembgActivo) && typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/')) {
+        const modeloSelLower = (document.getElementById('modelSelector')?.value || '').toLowerCase();
+        const esVideoContinuacionNativa = (activeSelector === '[VIDEO]' && !modeloSelLower.includes('ltx'));
+        if ((esModeloSeedVR2Activo() || esPureRembgActivo || esVideoContinuacionNativa) && typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/')) {
             fd.append('init_image', window.currentVideoBase64);
         } else {
             fd.append('init_image', currentImageBase64.split(',')[1]);
@@ -3093,10 +3096,12 @@ document.getElementById('promptForm').onsubmit = async (e) => {
                     fdImg.append('model_path', modelToUse);
                     if (chatPromptId > 0) fdImg.append('historial_id', chatPromptId);
                     
-                    fdImg = appendUIParametersToFormData(fdImg, true); 
-                    
+                    fdImg = appendUIParametersToFormData(fdImg, true);
+
                     if (currentImageBase64) {
-                        fdImg.append('init_image', currentImageBase64.split(',')[1]);
+                        if (!fdImg.has('init_image')) {
+                            fdImg.set('init_image', currentImageBase64.split(',')[1]);
+                        }
                         if (!fdImg.has('denoise')) {
                             const globalDenoise = document.getElementById('globalDenoiseSlider');
                             fdImg.append('denoise', globalDenoise ? globalDenoise.value : 0.75);

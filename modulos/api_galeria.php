@@ -161,33 +161,43 @@ if ($action === 'concatenar_videos') {
 
     $primer_video = __DIR__ . '/../galeria/' . basename($tramos[0]);
     $lienzo_w = 1280; $lienzo_h = 720;
+    $fps_nativo = 0;
 
     if (file_exists($primer_video)) {
-        $probe_cmd = "ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 " . escapeshellarg($primer_video);
-        $dimensiones = exec($probe_cmd);
-        if (!empty($dimensiones) && strpos($dimensiones, 'x') !== false) {
-            list($lienzo_w, $lienzo_h) = explode('x', trim($dimensiones));
+        $probe_cmd = "ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of default=noprint_wrappers=1 " . escapeshellarg($primer_video);
+        $probe_lines = [];
+        exec($probe_cmd, $probe_lines);
+        foreach ($probe_lines as $linea) {
+            if (strpos($linea, '=') === false) continue;
+            [$k, $v] = explode('=', trim($linea), 2);
+            if ($k === 'width' && intval($v) > 0)  $lienzo_w = intval($v);
+            if ($k === 'height' && intval($v) > 0) $lienzo_h = intval($v);
+            if ($k === 'r_frame_rate' && !empty($v)) {
+                if (strpos($v, '/') !== false) {
+                    [$num, $den] = explode('/', $v, 2);
+                    if (floatval($den) > 0) $fps_nativo = (int)round(floatval($num) / floatval($den));
+                } else {
+                    $fps_nativo = (int)round(floatval($v));
+                }
+            }
         }
     }
 
-    // Recibimos los FPS reales (por defecto 16 si no llega nada)
-    $video_fps = isset($_POST['video_fps']) ? intval($_POST['video_fps']) : 16;
+    // Priorizamos los FPS nativos del primer clip (24 en MiniMax/LTX, 16 en Wan)
+    $video_fps = ($fps_nativo > 0) ? $fps_nativo : (isset($_POST['video_fps']) ? intval($_POST['video_fps']) : 16);
     if ($video_fps <= 0) $video_fps = 16;
 
     $nombre_final = 'byGarty_LTX_Epic_' . time() . '.mp4';
     $ruta_final = __DIR__ . '/../galeria/' . $nombre_final;
 
-    // Inyectamos la variable $video_fps en lugar del 24 estático
     $vf_scale = "scale={$lienzo_w}:{$lienzo_h}:force_original_aspect_ratio=decrease,pad={$lienzo_w}:{$lienzo_h}:(ow-iw)/2:(oh-ih)/2,fps={$video_fps}";
 
     if (!empty($audio_data)) {
         $tmp_audio = $tmp_dir . '/audio_concat_' . uniqid() . '.mp3';
         file_put_contents($tmp_audio, base64_decode($audio_data));
-        // Fusión H.265 con Audio: Añadido -y y -shortest para alinear el final del audio al milisegundo exacto en que acaba la pista de vídeo
-        $cmd = "ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($lista_txt_path) . " -i " . escapeshellarg($tmp_audio) . " -vf \"{$vf_scale}\" -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 -c:a aac -map 0:v:0 -map 1:a:0 -shortest " . escapeshellarg($ruta_final) . " 2>&1";
+        $cmd = "ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($lista_txt_path) . " -i " . escapeshellarg($tmp_audio) . " -vf \"{$vf_scale}\" -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 -c:a aac -b:a 192k -movflags +faststart -map 0:v:0 -map 1:a:0 -shortest " . escapeshellarg($ruta_final) . " 2>&1";
     } else {
-        // Fusión H.265 sin Audio: Alta compresión (libx265), Máxima Calidad (crf 12), 10-bits (yuv420p10le) y Etiqueta Apple/Google (hvc1)
-        $cmd = "ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($lista_txt_path) . " -vf \"{$vf_scale}\" -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 " . escapeshellarg($ruta_final) . " 2>&1";
+        $cmd = "ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($lista_txt_path) . " -vf \"{$vf_scale}\" -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 -c:a aac -b:a 192k -movflags +faststart " . escapeshellarg($ruta_final) . " 2>&1";
     }
 
     exec($cmd, $output, $return_var);
