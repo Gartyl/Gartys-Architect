@@ -63,9 +63,32 @@ if (!function_exists('detectarTrimSolapamientoMiniMax')) {
         if (!is_array($wf)) {
             return 0;
         }
-        $tiene_guide = (($wf['131_guide']['class_type'] ?? '') === 'MiniMaxH3AddGuide');
-        $es_clip_vid = (($wf['131_prin_load']['class_type'] ?? '') === 'VHS_LoadVideo');
-        return ($tiene_guide && $es_clip_vid) ? 5 : 0;
+
+        // MiniMax H3: 5 frames (17k + 5)
+        if ((($wf['131_guide']['class_type'] ?? '') === 'MiniMaxH3AddGuide')
+            && (($wf['131_prin_load']['class_type'] ?? '') === 'VHS_LoadVideo')) {
+            return 5;
+        }
+
+        // LTX 2.5: 9 frames (8k + 1) en nodo 269 -> 434:382
+        if ((($wf['434:382']['class_type'] ?? '') === 'LTXVImgToVideoInplace')
+            && (($wf['269']['class_type'] ?? '') === 'VHS_LoadVideo')) {
+            return 9;
+        }
+
+        // LTX 2.3 (Dev / Distilled): 9 frames (8k + 1) en nodo 240 -> 239
+        if ((($wf['239']['class_type'] ?? '') === 'LTXVImgToVideoInplace')
+            && (($wf['240']['class_type'] ?? '') === 'VHS_LoadVideo')) {
+            return 9;
+        }
+		
+		// Hunyuan Video 1.5: 5 frames (4k + 1) en nodo 80 (VHS_LoadVideo) -> 78 (HunyuanVideo15ImageToVideo)
+        if ((($wf['78']['class_type'] ?? '') === 'HunyuanVideo15ImageToVideo')
+            && (($wf['80']['class_type'] ?? '') === 'VHS_LoadVideo')) {
+            return 5;
+        }
+
+        return 0;
     }
 }
 

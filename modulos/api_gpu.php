@@ -514,29 +514,45 @@ function inyectarNodosRefModsMiniMax(&$workflow, $cond_ref, $refmods_list, $rete
 }
 
 // ==============================================================================
-// --- HELPER: EXTRACTOR DE ÚLTIMOS N FOTOGRAMAS EXACTOS (INERCIA MINIMAX H3) ---
+// --- HELPER: EXTRACTOR DE ÚLTIMOS N FOTOGRAMAS EXACTOS (MINIMAX 5f / LTX 9f) --
 // ==============================================================================
-function extraerUltimosFotogramasClip(string $rutaVideo, string $rutaSalidaMp4, int $numFrames = 5): bool {
+function extraerUltimosFotogramasClip(string $rutaVideo, string $rutaSalidaMp4, int $numFrames = 5, float $fpsForzado = 0.0): bool {
     $numFrames = max(5, $numFrames);
-    $vf = "reverse,trim=end_frame={$numFrames},reverse,setpts=N/(24*TB)";
+    $fps = $fpsForzado;
 
-    // Intento rápido leyendo solo el último 1.5s del vídeo
+    if ($fps <= 0.0) {
+        $probe = trim((string)exec('ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 ' . escapeshellarg($rutaVideo)));
+        if (strpos($probe, '/') !== false) {
+            [$num, $den] = explode('/', $probe, 2);
+            if (floatval($den) > 0) $fps = floatval($num) / floatval($den);
+        } elseif (is_numeric($probe) && floatval($probe) > 0) {
+            $fps = floatval($probe);
+        }
+        if ($fps <= 0.0 || $fps > 120.0) $fps = 24.0;
+    }
+
+    $fpsStr = rtrim(rtrim(number_format($fps, 3, '.', ''), '0'), '.');
+    $vf = "reverse,trim=end_frame={$numFrames},reverse,setpts=N/({$fpsStr}*TB)";
+
+    // Intento rápido leyendo los últimos 2s del vídeo
     $cmd = sprintf(
-        'ffmpeg -y -sseof -1.5 -i %s -vf %s -r 24 -frames:v %d -c:v libx264 -pix_fmt yuv420p -an -preset ultrafast -crf 15 %s 2>&1',
+        'ffmpeg -y -sseof -2.0 -i %s -vf %s -r %s -frames:v %d -c:v libx264 -pix_fmt yuv420p -an -preset ultrafast -crf 15 %s 2>&1',
         escapeshellarg($rutaVideo),
         escapeshellarg($vf),
+        $fpsStr,
         $numFrames,
         escapeshellarg($rutaSalidaMp4)
     );
     exec($cmd, $out, $code);
 
-    // Fallback para vídeos muy cortos (< 1.5s) donde -sseof puede fallar
+    // Fallback para clips cortos (< 2s)
     if ($code !== 0 || !file_exists($rutaSalidaMp4) || filesize($rutaSalidaMp4) < 500) {
         @unlink($rutaSalidaMp4);
         $cmdFallback = sprintf(
-            'ffmpeg -y -i %s -vf %s -r 24 -frames:v %d -c:v libx264 -pix_fmt yuv420p -an -preset ultrafast -crf 15 %s 2>&1',
+            'ffmpeg -y -i %s -vf %s -r %s -frames:v %d -c:v libx264 -pix_fmt yuv420p -an -preset ultrafast -crf 15 %s 2>&1',
             escapeshellarg($rutaVideo),
             escapeshellarg($vf),
+            $fpsStr,
             $numFrames,
             escapeshellarg($rutaSalidaMp4)
         );
@@ -547,7 +563,7 @@ function extraerUltimosFotogramasClip(string $rutaVideo, string $rutaSalidaMp4, 
 }
 
 // ==============================================================================
-// --- HELPER: AUTO-RECORTE DE SOLAPAMIENTO INICIAL EN CONTINUACIONES (MINIMAX) -
+// --- HELPER: AUTO-RECORTE DE SOLAPAMIENTO INICIAL (MINIMAX 5f / LTX 9f) -------
 // ==============================================================================
 if (!function_exists('recortarSolapamientoVideoBinario')) {
     function recortarSolapamientoVideoBinario(string $mp4Binary, int $frames = 5, float $fps = 24.0): string {
@@ -555,11 +571,22 @@ if (!function_exists('recortarSolapamientoVideoBinario')) {
             return $mp4Binary;
         }
 
-        $tmpIn  = sys_get_temp_dir() . '/mm_trim_in_' . uniqid() . '.mp4';
-        $tmpOut = sys_get_temp_dir() . '/mm_trim_out_' . uniqid() . '.mp4';
+        $tmpIn  = sys_get_temp_dir() . '/vid_trim_in_' . uniqid() . '.mp4';
+        $tmpOut = sys_get_temp_dir() . '/vid_trim_out_' . uniqid() . '.mp4';
         file_put_contents($tmpIn, $mp4Binary);
 
-        $startSec = number_format($frames / max(1.0, $fps), 6, '.', '');
+        // Detectamos los FPS reales del MP4 para sincronizar exactamente el corte de audio
+        $realFps = $fps;
+        $probe = trim((string)exec('ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 ' . escapeshellarg($tmpIn)));
+        if (strpos($probe, '/') !== false) {
+            [$num, $den] = explode('/', $probe, 2);
+            if (floatval($den) > 0) $realFps = floatval($num) / floatval($den);
+        } elseif (is_numeric($probe) && floatval($probe) > 0) {
+            $realFps = floatval($probe);
+        }
+        if ($realFps <= 0.0 || $realFps > 120.0) $realFps = max(1.0, $fps);
+
+        $startSec = number_format($frames / $realFps, 6, '.', '');
         $vf = "trim=start_frame={$frames},setpts=PTS-STARTPTS";
         $af = "atrim=start={$startSec},asetpts=PTS-STARTPTS";
 
@@ -1268,22 +1295,30 @@ if ($action === 'generar_imagen') {
     // Image2Image & Outpainting
     // --- 1. CAPTURA DE IMAGEN INICIAL (EXTRACTOR HÍBRIDO LTX CLIP / I2V FRAME) ---
     $previous_video       = $_POST['previous_video'] ?? null;
-    $is_chain_chunk       = false; // Bandera para saber si es clip MP4 autoregresivo (LTX / MiniMax 5-frame guide)
+    $is_chain_chunk       = false; // Bandera para saber si es clip MP4 autoregresivo (LTX 9f / MiniMax 5f / Wan 5f)
     $es_ltx_chain         = (stripos($model_path, 'ltx') !== false);
     $es_minimax_vid_chain = (stripos($model_path, 'minimax') !== false && stripos($model_path, 'image') === false && $selector === '[VIDEO]');
+    $es_wan_vid_chain     = (stripos($model_path, 'wan') !== false && $selector === '[VIDEO]');
+    $es_hunyuan_vid_chain = (stripos($model_path, 'hunyuan') !== false && $selector === '[VIDEO]');
 
     if (!empty($previous_video)) {
         $real_vid_path = __DIR__ . '/../galeria/' . basename($previous_video);
         if (file_exists($real_vid_path)) {
             if ($es_ltx_chain) {
-                // 🌟 RUTA LTX: Extraemos el último MEDIO SEGUNDO (inercia) en MP4 para VHS_LoadVideo
-                $is_chain_chunk = true;
-                $tmp_clip = sys_get_temp_dir() . '/ltx_context_' . uniqid() . '.mp4';
-                exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($real_vid_path) . " -c:v libx264 -an -preset ultrafast -crf 18 " . escapeshellarg($tmp_clip) . " 2>&1");
-
-                if (file_exists($tmp_clip)) {
+                // 🌟 RUTA LTX: Extraemos los ÚLTIMOS 9 FOTOGRAMAS exactos (regla 8k+1) para LTXVImgToVideoInplace
+                $tmp_clip = sys_get_temp_dir() . '/ltx_context9_' . uniqid() . '.mp4';
+                if (extraerUltimosFotogramasClip($real_vid_path, $tmp_clip, 9)) {
+                    $is_chain_chunk = true;
                     $init_image_base64 = base64_encode(file_get_contents($tmp_clip));
                     @unlink($tmp_clip);
+                } else {
+                    $is_chain_chunk = false;
+                    $tmp_frame = sys_get_temp_dir() . '/chain_frame_' . uniqid() . '.png';
+                    exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($real_vid_path) . " -update 1 -q:v 1 " . escapeshellarg($tmp_frame) . " 2>&1");
+                    if (file_exists($tmp_frame)) {
+                        $init_image_base64 = base64_encode(file_get_contents($tmp_frame));
+                        @unlink($tmp_frame);
+                    }
                 }
             } elseif ($es_minimax_vid_chain) {
                 // 🌟 RUTA MINIMAX H3: Extraemos los ÚLTIMOS 5 FOTOGRAMAS exactos (regla 17k+5) para MiniMaxH3AddGuide
@@ -1294,6 +1329,22 @@ if ($action === 'generar_imagen') {
                     @unlink($tmp_clip);
                 } else {
                     // Fallback seguro a 1 fotograma PNG si el clip tiene menos de 5 frames o falla FFmpeg
+                    $is_chain_chunk = false;
+                    $tmp_frame = sys_get_temp_dir() . '/chain_frame_' . uniqid() . '.png';
+                    exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($real_vid_path) . " -update 1 -q:v 1 " . escapeshellarg($tmp_frame) . " 2>&1");
+                    if (file_exists($tmp_frame)) {
+                        $init_image_base64 = base64_encode(file_get_contents($tmp_frame));
+                        @unlink($tmp_frame);
+                    }
+                }
+			} elseif ($es_wan_vid_chain || $es_hunyuan_vid_chain) {
+                // 🌟 RUTA WAN / HUNYUAN 1.5: Extraemos los ÚLTIMOS 5 FOTOGRAMAS exactos (regla 4k+1) a sus FPS nativos
+                $tmp_clip = sys_get_temp_dir() . '/wan_context5_' . uniqid() . '.mp4';
+                if (extraerUltimosFotogramasClip($real_vid_path, $tmp_clip, 5, 0.0)) {
+                    $is_chain_chunk = true;
+                    $init_image_base64 = base64_encode(file_get_contents($tmp_clip));
+                    @unlink($tmp_clip);
+                } else {
                     $is_chain_chunk = false;
                     $tmp_frame = sys_get_temp_dir() . '/chain_frame_' . uniqid() . '.png';
                     exec("ffmpeg -y -sseof -0.5 -i " . escapeshellarg($real_vid_path) . " -update 1 -q:v 1 " . escapeshellarg($tmp_frame) . " 2>&1");
@@ -1399,16 +1450,18 @@ if ($action === 'generar_imagen') {
         $es_pure_rembg_pre  = filter_var($_POST['remove_background'] ?? 'false', FILTER_VALIDATE_BOOLEAN)
                               && filter_var($_POST['pure_rembg'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
         $es_seedvr2_pre     = (stripos($model_path, 'seedvr2') !== false);
-        $extraer_ultimo_mp4 = ($es_video_manual && !$es_ltx_chain && !$es_seedvr2_pre && !$es_pure_rembg_pre);
+        $extraer_ultimo_mp4 = ($es_video_manual && !$es_seedvr2_pre && !$es_pure_rembg_pre);
 
         if ($extraer_ultimo_mp4) {
             $tmp_vid_in = sys_get_temp_dir() . '/upload_vid_in_' . uniqid() . '.mp4';
             file_put_contents($tmp_vid_in, base64_decode($imgData));
 
-            if ($es_minimax_vid_chain) {
-                // MiniMax H3 Vídeo: recortamos exactamente los últimos 5 fotogramas en MP4 para MiniMaxH3AddGuide
+            if ($es_minimax_vid_chain || $es_ltx_chain || $es_wan_vid_chain || $es_hunyuan_vid_chain) {
+                // MiniMax H3 (5f @ 24fps) / LTX (9f nativos: 8k+1) / Wan y Hunyuan 1.5 (5f nativos: 4k+1)
+                $frames_guia = $es_ltx_chain ? 9 : 5;
+                $fps_guia    = $es_minimax_vid_chain ? 24.0 : 0.0;
                 $tmp_file = sys_get_temp_dir() . '/upload_media_' . uniqid() . '.mp4';
-                if (extraerUltimosFotogramasClip($tmp_vid_in, $tmp_file, 5)) {
+                if (extraerUltimosFotogramasClip($tmp_vid_in, $tmp_file, $frames_guia, $fps_guia)) {
                     $is_video  = true;
                     $extension = 'mp4';
                     $mime_type = 'video/mp4';
@@ -2190,6 +2243,10 @@ if ($action === 'generar_imagen') {
                     }
                 }
 
+                if ($tiene_imagen && !empty($is_video)) {
+                    $trim_overlap_frames = 9;
+                }
+
                 $current_image_node = "451";
                 goto EJECUTAR_COMFYUI;
             }
@@ -2448,6 +2505,10 @@ if ($action === 'generar_imagen') {
                     
                     $workflow["291"]["inputs"]["images"] = ["1002_wav2lip", 0]; 
                 }
+            }
+
+            if ($tiene_imagen && !empty($is_video)) {
+                $trim_overlap_frames = 9;
             }
 
             $current_image_node = "291";
@@ -2973,6 +3034,22 @@ if ($action === 'generar_imagen') {
                 }
             }
 
+           if ($tiene_imagen_hy && !empty($is_video)) {
+                // Protegemos CLIPVisionEncode (79): le pasamos solo el último frame (índice 4) del bloque de 5
+                if (isset($workflow["79"]["inputs"]["image"])) {
+                    $workflow["79_last_frame"] = [
+                        "inputs" => [
+                            "image" => ["80", 0],
+                            "batch_index" => 4,
+                            "length" => 1
+                        ],
+                        "class_type" => "ImageFromBatch"
+                    ];
+                    $workflow["79"]["inputs"]["image"] = ["79_last_frame", 0];
+                }
+                $trim_overlap_frames = 5;
+            }
+
             $current_image_node = "102";
             goto EJECUTAR_COMFYUI;
         }
@@ -3124,8 +3201,11 @@ if ($action === 'generar_imagen') {
             "class_type" => "ImageScale"
         ];
 
+        $n_wan = round(($video_frames - 1) / 4);
+        $video_frames_wan = max(9, ($n_wan * 4) + 1);
+
         $workflow["98"] = [
-            "inputs" => ["width" => $width, "height" => $height, "length" => $video_frames, "batch_size" => 1, "positive" => ["93", 0], "negative" => ["89", 0], "vae" => ["90", 0], "start_image" => ["97_scale", 0]],
+            "inputs" => ["width" => $width, "height" => $height, "length" => $video_frames_wan, "batch_size" => 1, "positive" => ["93", 0], "negative" => ["89", 0], "vae" => ["90", 0], "start_image" => ["97_scale", 0]],
             "class_type" => "WanImageToVideo"
         ];
         
@@ -3148,7 +3228,7 @@ if ($action === 'generar_imagen') {
             $workflow["87"] = ["inputs" => ["samples" => ["85", 0], "vae" => ["90", 0]], "class_type" => "VAEDecode"];
             
             $video_format = $_POST['video_format'] ?? 'video/h264-mp4';
-            if (!empty($_POST['is_tramo']) || !empty($previous_video)) {
+            if (!empty($_POST['is_tramo']) || !empty($previous_video) || !empty($is_video)) {
                 $video_format = 'video/h264-mp4';
             }
             
@@ -3227,6 +3307,10 @@ if ($action === 'generar_imagen') {
                     "inputs" => ["filename_prefix" => "byGartyVideo", "fps" => $video_fps, "lossless" => false, "quality" => 95, "method" => "default", "images" => ["87", 0]],
                     "class_type" => "SaveAnimatedWEBP"
                 ];
+            }
+
+            if (!empty($comfy_image_filename) && $comfy_image_filename !== "none" && !empty($is_video)) {
+                $trim_overlap_frames = 5;
             }
 
             $current_image_node = "99";
@@ -6944,10 +7028,10 @@ if ($action === 'generar_imagen') {
         }
         $meta_json = json_encode($meta_json_array, JSON_UNESCAPED_UNICODE);
         
-        // ✂️ AUTO-RECORTE DE 5 FRAMES EN CONTINUACIONES MINIMAX H3 (antes de inyectar metadatos)
+        // ✂️ AUTO-RECORTE DE SOLAPAMIENTO EN CONTINUACIONES (MiniMax 5f / LTX 9f / Wan 5f)
         $ext_low = strtolower($ext);
         if ($ext_low === 'mp4' && !empty($trim_overlap_frames) && intval($trim_overlap_frames) > 0) {
-            $img_binary = recortarSolapamientoVideoBinario($img_binary, intval($trim_overlap_frames), 24.0);
+            $img_binary = recortarSolapamientoVideoBinario($img_binary, intval($trim_overlap_frames), floatval($video_fps ?: 24.0));
         }
 
         // 🌟 INYECCIÓN UNIFICADA DE METADATOS CIVITAI (PNG, WEBP y MP4)

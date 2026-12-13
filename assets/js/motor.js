@@ -2558,7 +2558,7 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
     if (activeSelector !== '[CHAT]' && document.getElementById('imgPreviewContainer') && document.getElementById('imgPreviewContainer').style.display !== 'none' && typeof currentImageBase64 !== 'undefined' && currentImageBase64) {
         const esPureRembgActivo = Boolean(document.getElementById('rembgToggle')?.checked && document.getElementById('pureRembgToggle')?.checked);
         const modeloSelLower = (document.getElementById('modelSelector')?.value || '').toLowerCase();
-        const esVideoContinuacionNativa = (activeSelector === '[VIDEO]' && !modeloSelLower.includes('ltx'));
+        const esVideoContinuacionNativa = (activeSelector === '[VIDEO]');
         if ((esModeloSeedVR2Activo() || esPureRembgActivo || esVideoContinuacionNativa) && typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/')) {
             fd.append('init_image', window.currentVideoBase64);
         } else {
