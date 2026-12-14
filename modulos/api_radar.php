@@ -70,8 +70,9 @@ if (!function_exists('detectarTrimSolapamientoMiniMax')) {
             return 5;
         }
 
-        // LTX 2.5: 9 frames (8k + 1) en nodo 269 -> 434:382
+        // LTX 2.5: 9 frames (8k + 1) en nodo 269 -> 434:382 (solo si no está en bypass V2V)
         if ((($wf['434:382']['class_type'] ?? '') === 'LTXVImgToVideoInplace')
+            && empty($wf['434:386']['inputs']['value'])
             && (($wf['269']['class_type'] ?? '') === 'VHS_LoadVideo')) {
             return 9;
         }

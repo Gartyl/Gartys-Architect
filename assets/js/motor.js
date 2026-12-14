@@ -381,7 +381,8 @@ window.clearUploadData = function(keepTray = false) {
     window.chatDocsList = [];
     document.querySelectorAll('.chat-multi-badge').forEach(b => b.remove());
     currentImageBase64 = null;
-    window.currentVideoBase64 = null; 
+    window.currentVideoBase64 = null;
+    window.currentVideoMode = 'continue';
     currentDocumentText = "";
     window.rawUploadedDataUrl = null;
 	
@@ -403,6 +404,7 @@ window.clearUploadData = function(keepTray = false) {
     const imgBadge = document.getElementById('chatImgBadge'); if (imgBadge) imgBadge.remove();
     const docBadge = document.getElementById('chatDocBadge'); if (docBadge) docBadge.remove();
     const vidBadge = document.getElementById('videoBadge'); if (vidBadge) vidBadge.remove();
+    const vidControls = document.getElementById('videoModeControls'); if (vidControls) vidControls.remove();
     const mainImgBadge = document.getElementById('mainImgBadge'); if (mainImgBadge) mainImgBadge.remove();
     const audBadge = document.getElementById('audioBadge'); if (audBadge) audBadge.remove();
     const vidFrame = document.getElementById('videoFramePreview'); if (vidFrame) vidFrame.remove(); // LIMPIEZA DEL FRAME
@@ -1479,6 +1481,7 @@ if (mainImageInput) {
             const reader = new FileReader();
             reader.onload = (e) => {
                 window.currentVideoBase64 = null;
+                window.currentVideoMode = 'continue';
                 setBaseImageFromDataUrl(e.target.result, file.name);
             };
             reader.readAsDataURL(file);
@@ -1502,12 +1505,21 @@ if (mainImageInput) {
                 currentImageBase64 = canvas.toDataURL('image/png'); currentDocumentText = ""; 
                 
                 const imgPreviewContainer = document.getElementById('imgPreviewContainer');
-                const txtFrameExt = (typeof GartyLang !== 'undefined' && GartyLang.msg_frame_extracted) ? GartyLang.msg_frame_extracted : 'Frame extraído:';
-                const txtQuitar = (typeof GartyLang !== 'undefined' && GartyLang.btn_quitar) ? GartyLang.btn_quitar : 'Quitar';
-                
+                const txtFrameExt   = (typeof GartyLang !== 'undefined' && GartyLang.msg_frame_extracted) ? GartyLang.msg_frame_extracted : 'Frame extraído:';
+                const txtQuitar     = (typeof GartyLang !== 'undefined' && GartyLang.btn_quitar) ? GartyLang.btn_quitar : 'Quitar';
+                const txtVidAccion  = (typeof GartyLang !== 'undefined' && GartyLang.vid_action_lbl) ? GartyLang.vid_action_lbl : 'Acción:';
+                const txtVidCont    = (typeof GartyLang !== 'undefined' && GartyLang.vid_mode_continue) ? GartyLang.vid_mode_continue : '⏭️ Continuar escena';
+                const txtVidV2V     = (typeof GartyLang !== 'undefined' && GartyLang.vid_mode_v2v) ? GartyLang.vid_mode_v2v : '✨ Editar / Mejorar (V2V Denoise)';
+                const txtVidGuide   = (typeof GartyLang !== 'undefined' && GartyLang.vid_mode_guide) ? GartyLang.vid_mode_guide : '🧩 Guía / Restaurar (LTX IC-LoRA)';
+                const txtVidDenLbl  = (typeof GartyLang !== 'undefined' && GartyLang.vid_v2v_denoise_lbl) ? GartyLang.vid_v2v_denoise_lbl : 'Fuerza de edición (Denoise)';
+                const txtVidDenHint = (typeof GartyLang !== 'undefined' && GartyLang.vid_v2v_denoise_hint) ? GartyLang.vid_v2v_denoise_hint : '0.25–0.40 pulido sutil · 0.45–0.70 reestilizado (LTX, Wan, Hunyuan)';
+
                 const oldVidBadge = document.getElementById('videoBadge'); if (oldVidBadge) oldVidBadge.remove();
+                const oldVidControls = document.getElementById('videoModeControls'); if (oldVidControls) oldVidControls.remove();
                 const oldMainImgBadge = document.getElementById('mainImgBadge'); if (oldMainImgBadge) oldMainImgBadge.remove();
                 const oldVidFrame = document.getElementById('videoFramePreview'); if (oldVidFrame) oldVidFrame.remove();
+
+                window.currentVideoMode = 'continue';
 
                 // Ocultamos el visor de inpaint porque esto es un vídeo, no pintamos sobre él
                 const visor = document.getElementById('visorEdicionContainer');
@@ -1515,12 +1527,39 @@ if (mainImageInput) {
 
                 if (imgPreviewContainer) {
                     imgPreviewContainer.insertAdjacentHTML('afterbegin', `
-                    <div id="videoBadge" class="badge bg-warning text-dark p-3 mt-2 mb-2 fs-6 w-100 text-start shadow-sm d-flex align-items-center">
+                    <div id="videoBadge" class="badge bg-warning text-dark p-3 mt-2 mb-1 fs-6 w-100 text-start shadow-sm d-flex align-items-center">
                         <span class="text-truncate"><i class="bi bi-film fs-4 me-2"></i> ${txtFrameExt} ${file.name}</span>
                         <i class="bi bi-x-circle ms-auto fs-5 text-dark" style="cursor:pointer;" onclick="clearUploadData(true)" title="${txtQuitar}"></i>
                     </div>
-                    <img id="videoFramePreview" src="${currentImageBase64}" class="img-fluid rounded shadow-sm mt-2 mb-2" style="max-height: 200px; border: 2px solid #ffc107;">`);
+                    <div id="videoModeControls" class="p-2 mb-2 rounded bg-dark border border-warning text-light small">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="text-warning fw-semibold"><i class="bi bi-sliders me-1"></i>${txtVidAccion}</span>
+                            <select id="videoActionModeSelect" class="form-select form-select-sm bg-dark text-light border-secondary w-auto" onchange="window.onVideoActionModeChange(this.value)">
+                                <option value="continue" selected>${txtVidCont}</option>
+                                <option value="v2v">${txtVidV2V}</option>
+                                <option value="v2v_guide">${txtVidGuide}</option>
+                            </select>
+                        </div>
+                        <div id="v2vDenoiseBox" class="mt-2 pt-2 border-top border-secondary" style="display:none;">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label for="v2vDenoiseRange" class="form-label mb-0 text-info">${txtVidDenLbl}</label>
+                                <span id="v2vDenoiseVal" class="badge bg-info text-dark">0.45</span>
+                            </div>
+                            <input type="range" class="form-range" id="v2vDenoiseRange" min="0.10" max="1.00" step="0.05" value="0.45"
+                                   oninput="document.getElementById('v2vDenoiseVal').textContent = parseFloat(this.value).toFixed(2)">
+                            <div class="text-muted" style="font-size:0.75rem;">${txtVidDenHint}</div>
+                        </div>
+                    </div>
+                    <img id="videoFramePreview" src="${currentImageBase64}" class="img-fluid rounded shadow-sm mt-1 mb-2" style="max-height: 200px; border: 2px solid #ffc107;">`);
                     imgPreviewContainer.style.display = 'block';
+                }
+
+                if (typeof window.onVideoActionModeChange !== 'function') {
+                    window.onVideoActionModeChange = (val) => {
+                        window.currentVideoMode = val || 'continue';
+                        const box = document.getElementById('v2vDenoiseBox');
+                        if (box) box.style.display = (val === 'v2v') ? 'block' : 'none';
+                    };
                 }
                 URL.revokeObjectURL(videoURL);
             };
@@ -2557,10 +2596,15 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
     // 🛑 ESCUDO FRONTEND: Si estamos en Visión o Chat, ignoramos la imagen residual para forzar Text-To-Image
     if (activeSelector !== '[CHAT]' && document.getElementById('imgPreviewContainer') && document.getElementById('imgPreviewContainer').style.display !== 'none' && typeof currentImageBase64 !== 'undefined' && currentImageBase64) {
         const esPureRembgActivo = Boolean(document.getElementById('rembgToggle')?.checked && document.getElementById('pureRembgToggle')?.checked);
-        const modeloSelLower = (document.getElementById('modelSelector')?.value || '').toLowerCase();
         const esVideoContinuacionNativa = (activeSelector === '[VIDEO]');
         if ((esModeloSeedVR2Activo() || esPureRembgActivo || esVideoContinuacionNativa) && typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/')) {
             fd.append('init_image', window.currentVideoBase64);
+            if (esVideoContinuacionNativa) {
+                const vMode = window.currentVideoMode || 'continue';
+                fd.append('video_mode', vMode);
+                const vDenEl = document.getElementById('v2vDenoiseRange');
+                if (vDenEl) fd.append('v2v_denoise', vDenEl.value);
+            }
         } else {
             fd.append('init_image', currentImageBase64.split(',')[1]);
         }

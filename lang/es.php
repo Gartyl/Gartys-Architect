@@ -275,6 +275,12 @@ return [
     'txt_xat_benv' => "Hola, ¿en qué puedo ayudarte hoy?<br><br><small class=\"text-info\"><i class=\"bi bi-lightbulb\"></i> <b>NUEVO:</b> Puedes adjuntar imágenes o documentos (PDF, Word, TXT).<br>Escribe <code>/img [idea]</code> para generar un prompt y renderizarlo en la GPU.<br>Escribe <code>/gpu [idea]</code> para renderizar directamente en la GPU.",
     'txt_xat_mensaje' => "Escribe un mensaje...",
     'txt_xat_sist' => "Sistema",
+	'vid_action_lbl'       => "Acción:",
+    'vid_mode_continue'    => "⏭️ Continuar escena",
+    'vid_mode_v2v'         => "✨ Editar / Mejorar (V2V Denoise)",
+    'vid_mode_guide'       => "🧩 Guía / Restaurar (LTX IC-LoRA)",
+    'vid_v2v_denoise_lbl'  => "Fuerza de edición (Denoise)",
+    'vid_v2v_denoise_hint' => "0.25–0.40 pulido sutil · 0.45–0.70 reestilizado (LTX, Wan, Hunyuan)",
 
     // ==============================================================================
     // 04. BOTONES, CONTROLES E INTERRUPTORES

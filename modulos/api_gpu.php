@@ -514,6 +514,34 @@ function inyectarNodosRefModsMiniMax(&$workflow, $cond_ref, $refmods_list, $rete
 }
 
 // ==============================================================================
+// --- HELPER: LECTURA DE METADATOS REALES DE VÍDEO CON FFPROBE (V2V) ----------
+// ==============================================================================
+function obtenerInfoVideoFFprobe(string $rutaVideo): array {
+    $info = ['fps' => 24.0, 'frames' => 0];
+    $cmd = 'ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=r_frame_rate,nb_read_frames,duration -of csv=p=0 ' . escapeshellarg($rutaVideo);
+    $raw = trim((string)exec($cmd));
+    if ($raw !== '') {
+        $parts = array_map('trim', explode(',', $raw));
+        if (!empty($parts[0])) {
+            if (strpos($parts[0], '/') !== false) {
+                [$n, $d] = explode('/', $parts[0], 2);
+                if (floatval($d) > 0) $info['fps'] = floatval($n) / floatval($d);
+            } elseif (is_numeric($parts[0]) && floatval($parts[0]) > 0) {
+                $info['fps'] = floatval($parts[0]);
+            }
+        }
+        if ($info['fps'] <= 0.0 || $info['fps'] > 120.0) $info['fps'] = 24.0;
+
+        if (!empty($parts[2]) && is_numeric($parts[2]) && intval($parts[2]) > 0) {
+            $info['frames'] = intval($parts[2]);
+        } elseif (!empty($parts[1]) && is_numeric($parts[1]) && floatval($parts[1]) > 0) {
+            $info['frames'] = max(1, intval(round(floatval($parts[1]) * $info['fps'])));
+        }
+    }
+    return $info;
+}
+
+// ==============================================================================
 // --- HELPER: EXTRACTOR DE ÚLTIMOS N FOTOGRAMAS EXACTOS (MINIMAX 5f / LTX 9f) --
 // ==============================================================================
 function extraerUltimosFotogramasClip(string $rutaVideo, string $rutaSalidaMp4, int $numFrames = 5, float $fpsForzado = 0.0): bool {
@@ -1295,6 +1323,14 @@ if ($action === 'generar_imagen') {
     // Image2Image & Outpainting
     // --- 1. CAPTURA DE IMAGEN INICIAL (EXTRACTOR HÍBRIDO LTX CLIP / I2V FRAME) ---
     $previous_video       = $_POST['previous_video'] ?? null;
+    $video_mode_req       = trim((string)($_POST['video_mode'] ?? 'continue'));
+    if (!in_array($video_mode_req, ['continue', 'v2v', 'v2v_guide'], true)) {
+        $video_mode_req = 'continue';
+    }
+    $v2v_denoise          = isset($_POST['v2v_denoise']) ? max(0.05, min(1.0, floatval($_POST['v2v_denoise']))) : 0.45;
+    $v2v_source_info      = ['fps' => 0.0, 'frames' => 0];
+    $v2v_frame_load_cap   = 0;
+
     $is_chain_chunk       = false; // Bandera para saber si es clip MP4 autoregresivo (LTX 9f / MiniMax 5f / Wan 5f)
     $es_ltx_chain         = (stripos($model_path, 'ltx') !== false);
     $es_minimax_vid_chain = (stripos($model_path, 'minimax') !== false && stripos($model_path, 'image') === false && $selector === '[VIDEO]');
@@ -1450,7 +1486,8 @@ if ($action === 'generar_imagen') {
         $es_pure_rembg_pre  = filter_var($_POST['remove_background'] ?? 'false', FILTER_VALIDATE_BOOLEAN)
                               && filter_var($_POST['pure_rembg'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
         $es_seedvr2_pre     = (stripos($model_path, 'seedvr2') !== false);
-        $extraer_ultimo_mp4 = ($es_video_manual && !$es_seedvr2_pre && !$es_pure_rembg_pre);
+        $es_v2v_completo    = ($es_video_manual && $selector === '[VIDEO]' && $video_mode_req !== 'continue' && !$es_seedvr2_pre && !$es_pure_rembg_pre);
+        $extraer_ultimo_mp4 = ($es_video_manual && !$es_v2v_completo && !$es_seedvr2_pre && !$es_pure_rembg_pre);
 
         if ($extraer_ultimo_mp4) {
             $tmp_vid_in = sys_get_temp_dir() . '/upload_vid_in_' . uniqid() . '.mp4';
@@ -1497,6 +1534,12 @@ if ($action === 'generar_imagen') {
             $mime_type = $is_video ? 'video/mp4' : 'image/png';
             $tmp_file  = sys_get_temp_dir() . '/upload_media_' . uniqid() . '.' . $extension;
             file_put_contents($tmp_file, base64_decode($imgData));
+            if ($es_v2v_completo && file_exists($tmp_file)) {
+                $v2v_source_info = obtenerInfoVideoFFprobe($tmp_file);
+                if ($v2v_source_info['fps'] > 0) {
+                    $video_fps = intval(round($v2v_source_info['fps']));
+                }
+            }
         }
         $cfile = function_exists('curl_file_create') ? curl_file_create($tmp_file, $mime_type, 'init_media.' . $extension) : '@' . realpath($tmp_file);
         
@@ -2244,7 +2287,98 @@ if ($action === 'generar_imagen') {
                 }
 
                 if ($tiene_imagen && !empty($is_video)) {
-                    $trim_overlap_frames = 9;
+                    if ($video_mode_req === 'continue') {
+                        $trim_overlap_frames = 9;
+                    } else {
+                        // V2V completo: alineamos duración real a 8k+1 (tope seguro 161f para 16GB VRAM)
+                        $frames_obj = ($v2v_source_info['frames'] > 0) ? min(161, $v2v_source_info['frames']) : $video_frames_ltx;
+                        $n_v2v = max(1, intval(round(($frames_obj - 1) / 8)));
+                        $video_frames_ltx = ($n_v2v * 8) + 1;
+                        $v2v_frame_load_cap = $video_frames_ltx;
+
+                        if (isset($workflow["434:393"]["inputs"]["values.a"])) {
+                            $workflow["434:393"]["inputs"]["values.a"] = $video_frames_ltx;
+                        }
+                        if (isset($workflow["434:384"]["inputs"]["value"])) {
+                            $workflow["434:384"]["inputs"]["value"] = $video_fps;
+                        }
+                        // Bypass de LTXVImgToVideoInplace en ambas pasadas (evita recorte en api_radar.php)
+                        if (isset($workflow["434:386"])) {
+                            $workflow["434:386"]["inputs"]["value"] = true;
+                        }
+                        // Conservamos audio original del MP4 si no se pidió Audio Pro ni MP3 externo
+                        if (!$tiene_audio_pro_ltx25 && !$tiene_mp3_ltx25 && isset($workflow["451"]["inputs"])) {
+                            $workflow["451"]["inputs"]["audio"] = ["269", 2];
+                        }
+
+                        if ($video_mode_req === 'v2v_guide') {
+                            // 🧩 Modo Guía / Restaurar (IC-LoRA / Kiyo LTX)
+                            $workflow["434_guide"] = [
+                                "inputs" => [
+                                    "positive"  => ["387", 0],
+                                    "negative"  => ["387", 1],
+                                    "vae"       => ["434:428", 0],
+                                    "latent"    => ["434:381", 0],
+                                    "image"     => ["434:379", 0],
+                                    "frame_idx" => 0,
+                                    "strength"  => 1.0
+                                ],
+                                "class_type" => "LTXVAddGuide"
+                            ];
+                            $workflow["391"]["inputs"]["positive"] = ["434_guide", 0];
+                            $workflow["391"]["inputs"]["negative"] = ["434_guide", 1];
+                            $workflow["434:392"]["inputs"]["video_latent"] = ["434_guide", 2];
+                            $workflow["378"]["inputs"]["positive"] = ["434_guide", 0];
+                            $workflow["378"]["inputs"]["negative"] = ["434_guide", 1];
+
+                            // Perfil automático Kiyo LTX Mosaic Restoration (2 pasos con ManualSigmas)
+                            $es_kiyo = false;
+                            foreach ($lora_names as $ln_chk) {
+                                if (stripos((string)$ln_chk, 'kiyo') !== false) { $es_kiyo = true; break; }
+                            }
+                            if ($es_kiyo) {
+                                if (trim($posPrompt) === '') {
+                                    $workflow["411"]["inputs"]["text"] = "restore";
+                                }
+                                $workflow["391"]["inputs"]["cfg"] = 1.0;
+                                $workflow["380"]["inputs"]["sampler_name"] = "euler";
+                                $workflow["388"] = [
+                                    "inputs" => ["sigmas" => "1.0, 0.725, 0.0"],
+                                    "class_type" => "ManualSigmas"
+                                ];
+                                $workflow["440"]["inputs"]["steps"] = 4;
+                                $workflow["440"]["inputs"]["denoise"] = 0.25;
+                            }
+                            $meta_modo = 'LTX 2.5 V2V Guide (' . $video_frames_ltx . 'f)';
+                        } else {
+                            // ✨ Modo Editar / Mejorar por Denoise
+                            $workflow["434_v2v_scale"] = [
+                                "inputs" => [
+                                    "upscale_method" => "lanczos",
+                                    "width"          => ["434:405", 1],
+                                    "height"         => ["434:404", 1],
+                                    "crop"           => "center",
+                                    "image"          => ["434:379", 0]
+                                ],
+                                "class_type" => "ImageScale"
+                            ];
+                            $workflow["434_v2v_enc"] = [
+                                "inputs" => [
+                                    "pixels"           => ["434_v2v_scale", 0],
+                                    "vae"              => ["434:428", 0],
+                                    "tile_size"        => 512,
+                                    "overlap"          => 64,
+                                    "temporal_size"    => 64,
+                                    "temporal_overlap" => 8
+                                ],
+                                "class_type" => "VAEEncodeTiled"
+                            ];
+                            $workflow["434:392"]["inputs"]["video_latent"] = ["434_v2v_enc", 0];
+                            $workflow["388"]["inputs"]["denoise"] = $v2v_denoise;
+                            $workflow["440"]["inputs"]["denoise"] = min(0.45, $v2v_denoise);
+                            $meta_modo = 'LTX 2.5 V2V (Denoise: ' . $v2v_denoise . ')';
+                        }
+                    }
                 }
 
                 $current_image_node = "451";
@@ -2508,11 +2642,72 @@ if ($action === 'generar_imagen') {
             }
 
             if ($tiene_imagen && !empty($is_video)) {
-                $trim_overlap_frames = 9;
-            }
+             if ($video_mode_req === 'continue') {
+                 $trim_overlap_frames = 9;
+             } else {
+                 $frames_obj = ($v2v_source_info['frames'] > 0) ? min(193, $v2v_source_info['frames']) : $video_frames_ltx;
+                 $n_v2v = max(1, intval(round(($frames_obj - 1) / 8)));
+                 $video_frames_ltx = ($n_v2v * 8) + 1;
+                 $v2v_frame_load_cap = $video_frames_ltx;
+                 if (isset($workflow["162"]["inputs"]["length"])) $workflow["162"]["inputs"]["length"] = $video_frames_ltx;
+                 if (isset($workflow["500"]["inputs"]["frames_number"])) $workflow["500"]["inputs"]["frames_number"] = $video_frames_ltx;
+                 if ($audio_source_node === null || ($audio_source_node[0] ?? '') === '501') {
+                     $workflow["291"]["inputs"]["audio"] = ["240", 2];
+                 }
 
-            $current_image_node = "291";
-            goto EJECUTAR_COMFYUI;
+                 if ($video_mode_req === 'v2v_guide') {
+                     $workflow["239"] = [
+                         "inputs" => [
+                             "positive"  => ["164", 0],
+                             "negative"  => ["164", 1],
+                             "vae"       => ["318", 0],
+                             "latent"    => ["162", 0],
+                             "image"     => ["269", 0],
+                             "frame_idx" => 0,
+                             "strength"  => 1.0
+                         ],
+                         "class_type" => "LTXVAddGuide"
+                     ];
+                     $workflow["166"]["inputs"]["video_latent"] = ["239", 2];
+                     $workflow["245_crop"] = [
+                         "inputs" => [
+                             "positive" => ["239", 0],
+                             "negative" => ["239", 1],
+                             "latent"   => ["245", 0]
+                         ],
+                         "class_type" => "LTXVCropGuides"
+                     ];
+                     if (isset($workflow["234"]["inputs"]["samples"])) {
+                         $workflow["234"]["inputs"]["samples"] = ["245_crop", 0];
+                     }
+                     $meta_modo = 'LTX 2.3 V2V Guide (' . $video_frames_ltx . 'f)';
+                 } else {
+                     $workflow["239_v2v_enc"] = [
+                         "inputs" => [
+                             "pixels"           => ["269", 0],
+                             "vae"              => ["318", 0],
+                             "tile_size"        => 512,
+                             "overlap"          => 64,
+                             "temporal_size"    => 64,
+                             "temporal_overlap" => 8
+                         ],
+                         "class_type" => "VAEEncodeTiled"
+                     ];
+                     $workflow["166"]["inputs"]["video_latent"] = ["239_v2v_enc", 0];
+                     unset($workflow["239"]);
+                     foreach ($workflow as &$n_ltx23) {
+                         if (isset($n_ltx23['inputs']['denoise']) && in_array($n_ltx23['class_type'] ?? '', ['BasicScheduler', 'LTXVScheduler', 'KSampler', 'KSamplerAdvanced'], true)) {
+                             $n_ltx23['inputs']['denoise'] = $v2v_denoise;
+                         }
+                     }
+                     unset($n_ltx23);
+                     $meta_modo = 'LTX 2.3 V2V (Denoise: ' . $v2v_denoise . ')';
+                 }
+             }
+         }
+
+         $current_image_node = "291";
+         goto EJECUTAR_COMFYUI;
         }
 		
 		// ====================================================================
@@ -3035,23 +3230,57 @@ if ($action === 'generar_imagen') {
             }
 
            if ($tiene_imagen_hy && !empty($is_video)) {
-                // Protegemos CLIPVisionEncode (79): le pasamos solo el último frame (índice 4) del bloque de 5
-                if (isset($workflow["79"]["inputs"]["image"])) {
-                    $workflow["79_last_frame"] = [
-                        "inputs" => [
-                            "image" => ["80", 0],
-                            "batch_index" => 4,
-                            "length" => 1
-                        ],
-                        "class_type" => "ImageFromBatch"
-                    ];
-                    $workflow["79"]["inputs"]["image"] = ["79_last_frame", 0];
-                }
-                $trim_overlap_frames = 5;
-            }
+             if ($video_mode_req === 'continue') {
+                 // Protegemos CLIPVisionEncode (79): le pasamos solo el último frame (índice 4) del bloque de 5
+                 if (isset($workflow["79"]["inputs"]["image"])) {
+                     $workflow["79_last_frame"] = [
+                         "inputs" => [
+                             "image" => ["80", 0],
+                             "batch_index" => 4,
+                             "length" => 1
+                         ],
+                         "class_type" => "ImageFromBatch"
+                     ];
+                     $workflow["79"]["inputs"]["image"] = ["79_last_frame", 0];
+                 }
+                 $trim_overlap_frames = 5;
+             } else {
+                 // V2V completo en Hunyuan 1.5
+                 $frames_obj = ($v2v_source_info['frames'] > 0) ? min(129, $v2v_source_info['frames']) : $video_frames_hy;
+                 $n_v2v = max(1, intval(round(($frames_obj - 1) / 4)));
+                 $video_frames_hy = ($n_v2v * 4) + 1;
+                 $v2v_frame_load_cap = $video_frames_hy;
 
-            $current_image_node = "102";
-            goto EJECUTAR_COMFYUI;
+                 $workflow["80_v2v_scale"] = [
+                     "inputs" => ["upscale_method" => "bilinear", "width" => $width, "height" => $height, "crop" => "center", "image" => ["80", 0]],
+                     "class_type" => "ImageScale"
+                 ];
+                 $workflow["80_v2v_enc"] = [
+                     "inputs" => [
+                         "pixels"           => ["80_v2v_scale", 0],
+                         "vae"              => ["10", 0],
+                         "tile_size"        => 512,
+                         "overlap"          => 64,
+                         "temporal_size"    => 64,
+                         "temporal_overlap" => 8
+                     ],
+                     "class_type" => "VAEEncodeTiled"
+                 ];
+                 $workflow["129"]["inputs"]["positive"] = ["44", 0];
+                 $workflow["129"]["inputs"]["negative"] = ["93", 0];
+                 $workflow["125"]["inputs"]["latent_image"] = ["80_v2v_enc", 0];
+                 $workflow["126"]["inputs"]["denoise"] = $v2v_denoise;
+                 unset($workflow["78"], $workflow["79"], $workflow["81"]);
+
+                 if (!$tiene_audio_pro_hy && !$tiene_mp3_hy) {
+                     $workflow["102"]["inputs"]["audio"] = ["80", 2];
+                 }
+                 $meta_modo = 'Hunyuan 1.5 V2V (Denoise: ' . $v2v_denoise . ')';
+             }
+         }
+
+         $current_image_node = "102";
+         goto EJECUTAR_COMFYUI;
         }
 
         // ====================================================================
@@ -3310,11 +3539,54 @@ if ($action === 'generar_imagen') {
             }
 
             if (!empty($comfy_image_filename) && $comfy_image_filename !== "none" && !empty($is_video)) {
-                $trim_overlap_frames = 5;
-            }
+             if ($video_mode_req === 'continue') {
+                 $trim_overlap_frames = 5;
+             } else {
+                 // V2V completo en Wan Vídeo (con reparto exacto entre High-Noise 86 y Low-Noise 85)
+                 $frames_obj = ($v2v_source_info['frames'] > 0) ? min(129, $v2v_source_info['frames']) : $video_frames_wan;
+                 $n_v2v = max(1, intval(round(($frames_obj - 1) / 4)));
+                 $video_frames_wan = ($n_v2v * 4) + 1;
+                 $v2v_frame_load_cap = $video_frames_wan;
 
-            $current_image_node = "99";
-            goto EJECUTAR_COMFYUI;
+                 $workflow["98_v2v_enc"] = [
+                     "inputs" => [
+                         "pixels"           => ["97_scale", 0],
+                         "vae"              => ["90", 0],
+                         "tile_size"        => 512,
+                         "overlap"          => 64,
+                         "temporal_size"    => 64,
+                         "temporal_overlap" => 8
+                     ],
+                     "class_type" => "VAEEncodeTiled"
+                 ];
+                 unset($workflow["98"]);
+
+                 $start_step_wan = max(0, min($steps - 1, intval(round($steps * (1.0 - $v2v_denoise)))));
+                 if ($start_step_wan >= $split_step) {
+                     unset($workflow["86"]);
+                     $workflow["85"]["inputs"]["add_noise"] = "enable";
+                     $workflow["85"]["inputs"]["start_at_step"] = $start_step_wan;
+                     $workflow["85"]["inputs"]["positive"] = ["93", 0];
+                     $workflow["85"]["inputs"]["negative"] = ["89", 0];
+                     $workflow["85"]["inputs"]["latent_image"] = ["98_v2v_enc", 0];
+                 } else {
+                     $workflow["86"]["inputs"]["start_at_step"] = $start_step_wan;
+                     $workflow["86"]["inputs"]["positive"] = ["93", 0];
+                     $workflow["86"]["inputs"]["negative"] = ["89", 0];
+                     $workflow["86"]["inputs"]["latent_image"] = ["98_v2v_enc", 0];
+                     $workflow["85"]["inputs"]["positive"] = ["93", 0];
+                     $workflow["85"]["inputs"]["negative"] = ["89", 0];
+                 }
+
+                 if (!isset($workflow["99"]["inputs"]["audio"])) {
+                     $workflow["99"]["inputs"]["audio"] = ["97", 2];
+                 }
+                 $meta_modo = 'Wan V2V (Denoise: ' . $v2v_denoise . ')';
+             }
+         }
+
+         $current_image_node = "99";
+         goto EJECUTAR_COMFYUI;
     }
     
     // ==============================================================================
@@ -6233,9 +6505,9 @@ if ($action === 'generar_imagen') {
                             "force_rate" => 0,
                             "force_size" => "Disabled",
                             "custom_width" => 0,
-                            "custom_height" => 0,
-                            "frame_load_cap" => 0,
-                            "skip_first_frames" => 0,
+							"custom_height" => 0,
+							"frame_load_cap" => intval($v2v_frame_load_cap ?? 0),
+							"skip_first_frames" => 0,
                             "select_every_nth" => 1
                         ]
                     ];
