@@ -31,7 +31,7 @@ $contexto_modelos = "";
 $fallback_modelo = $modelos_db[0];$encontrado_flux = false;
 
 foreach ($modelos_db as $m) {$tags = !empty(trim((string)$m['tags_uso'])) ? trim((string)$m['tags_uso']) : 'general purpose, any style';
-    $contexto_modelos .= "- ID: {$m['id']} | Category: {$m['categoria']} \vert{} Specialty: {$tags}\n";
+    $contexto_modelos .= "- ID: {$m['id']} | Category: {$m['categoria']} | Specialty: {$tags}\n";
 
     if (strtolower($m['categoria']) === 'flux' && !$encontrado_flux) {
         $fallback_modelo =$m;
@@ -43,12 +43,12 @@ foreach ($modelos_db as $m) {$tags = !empty(trim((string)$m['tags_uso'])) ? trim
 $stmt_llm =$pdo->query("SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE activo = 1 AND motor = 'ollama' AND LOWER(categoria) = 'sys_llm' LIMIT 1");
 $row_llm =$stmt_llm->fetch(PDO::FETCH_ASSOC);
 
-if (!$row_llm \vert{}\vert{} empty($row_llm['nombre_archivo'])) {
+if (!$row_llm || empty($row_llm['nombre_archivo'])) {
     $stmt_fb =$pdo->query("SELECT nombre_archivo, keep_alive FROM modelos_ia WHERE activo = 1 AND motor = 'ollama' LIMIT 1");
     $row_llm =$stmt_fb->fetch(PDO::FETCH_ASSOC);
 }
 
-if (!$row_llm \vert{}\vert{} empty($row_llm['nombre_archivo'])) {
+if (!$row_llm || empty($row_llm['nombre_archivo'])) {
     echo json_encode(['error' => __('err_no_sys_llm_active') ?? 'Error: No hay ningún modelo de texto (Ollama) activo en el sistema.']);
     exit;
 }

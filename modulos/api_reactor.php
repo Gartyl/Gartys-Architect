@@ -29,7 +29,7 @@ if ($action === 'guardar_cara_reactor') {
     $face_name = trim($_POST['face_name'] ?? '');
     $image_base64 =$_POST['image'] ?? '';
 
-    if (empty($face_name) \vert{}\vert{} empty($image_base64)) {
+    if (empty($face_name) || empty($image_base64)) {
         echo json_encode(['error' => __('err_missing_data') ?? 'Faltan datos.']);
         exit();
     }
@@ -50,7 +50,7 @@ if ($action === 'guardar_cara_reactor') {
             throw new Exception(__('err_upload_reference_failed'));
         }
 
-        // 2. Crear workflow m¨ªnimo para aislar el rostro y guardarlo
+        // 2. Crear workflow mï¿½ï¿½nimo para aislar el rostro y guardarlo
         $safe_name = preg_replace('/[^a-zA-Z0-9_-]/', '', str_replace(' ', '_',$face_name));
         if ($safe_name === '') $safe_name = 'face';$safe_filename = "usr_" . $user_id . "_" . $safe_name . "_" . time();
 
@@ -82,7 +82,7 @@ if ($action === 'guardar_cara_reactor') {
 
         // 4. Guardar registro en base de datos local
         // Guardamos el original ($face_name) para la interfaz
-        // y el sanitizado con la extensi¨®n ($safe_filename) para el sistema de archivos
+        // y el sanitizado con la extensiï¿½ï¿½n ($safe_filename) para el sistema de archivos
         $archivo_final =$safe_filename . ".safetensors";
 
         $stmt =$pdo->prepare("INSERT INTO reactor_faces (user_id, face_name, filename) VALUES (?, ?, ?)");
@@ -115,26 +115,26 @@ if ($action === 'eliminar_cara_reactor') {
     }
 
     try {
-        // 1. CONSTRUIR LA RUTA F¨ªSICA A COMFYUI
+        // 1. CONSTRUIR LA RUTA Fï¿½ï¿½SICA A COMFYUI
         $base_models_dir = defined('COMFY_MODELS_DIR') ? rtrim(COMFY_MODELS_DIR, '/\\') : 'C:/ComfyUI/models';
         $ruta_fisica = $base_models_dir . '/reactor/faces/' . basename($filename);
         $ruta_fisica = str_replace(['\\', '/'], DIRECTORY_SEPARATOR,$ruta_fisica);
 
         $mensaje_debug = "";
 
-        // 2. ELIMINAR EL ARCHIVO F¨ªSICO DIRECTAMENTE
+        // 2. ELIMINAR EL ARCHIVO Fï¿½ï¿½SICO DIRECTAMENTE
         if (file_exists($ruta_fisica)) {
-            if (!@unlink($ruta_fisica)) {$mensaje_debug = " No se ha podido borrar el archivo f¨ªsico (Windows deneg¨® el permiso o est¨¢ en uso por ComfyUI): " . $ruta_fisica;
+            if (!@unlink($ruta_fisica)) {$mensaje_debug = " No se ha podido borrar el archivo fï¿½ï¿½sico (Windows denegï¿½ï¿½ el permiso o estï¿½ï¿½ en uso por ComfyUI): " . $ruta_fisica;
             }
         } else {
-            $mensaje_debug = " El archivo f¨ªsico no exist¨ªa en esta ruta: " . $ruta_fisica;
+            $mensaje_debug = " El archivo fï¿½ï¿½sico no existï¿½ï¿½a en esta ruta: " . $ruta_fisica;
         }
 
         // 3. ELIMINAR EL REGISTRO DE LA BASE DE DATOS
         $stmt =$pdo->prepare("DELETE FROM reactor_faces WHERE user_id = ? AND filename = ?");
         $stmt->execute([$user_id,$filename]);
 
-        // Si hubo alg¨²n problema f¨ªsico, mostramos la alerta para diagnosticar, pero la BD ya est¨¢ limpia
+        // Si hubo algï¿½ï¿½n problema fï¿½ï¿½sico, mostramos la alerta para diagnosticar, pero la BD ya estï¿½ï¿½ limpia
         if ($mensaje_debug !== "") {
             echo json_encode(['error' => 'Registro borrado de la interfaz, pero:' . $mensaje_debug]);
         } else {
@@ -156,7 +156,7 @@ if ($action === 'fusionar_caras_reactor') {
     $cara2 = trim($_POST['face_2'] ?? '');
     $nuevo_nombre = trim($_POST['nuevo_nombre'] ?? '');
 
-    if (empty($cara1) || empty($cara2) \vert{}\vert{} empty($nuevo_nombre)) {
+    if (empty($cara1) || empty($cara2) || empty($nuevo_nombre)) {
         echo json_encode([
             'error' => __('err_missing_data') ?? 'Faltan datos o rostros a seleccionar.'
         ]);
@@ -198,7 +198,7 @@ if ($action === 'fusionar_caras_reactor') {
         );
 
         if ($safe_name === '') {
-            throw new Exception(__('err_reac_invalid_name') ?? 'El nombre del nuevo modelo no es v¨¢lido.');
+            throw new Exception(__('err_reac_invalid_name') ?? 'El nombre del nuevo modelo no es vï¿½ï¿½lido.');
         }
 
         $safe_filename_no_ext = "usr_" . $user_id . "_blend_" . $safe_name . "_" . time();
@@ -247,15 +247,15 @@ if ($action === 'fusionar_caras_reactor') {
         $respuesta = curl_exec($ch);$curl_error = curl_error($ch);$http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);$ch = null;
 
         if ($respuesta === false) {
-            throw new Exception('Error de conexi¨®n con ComfyUI: ' . $curl_error);
+            throw new Exception('Error de conexiï¿½ï¿½n con ComfyUI: ' . $curl_error);
         }
 
         $res = json_decode($respuesta, true);
 
-        if ($http_code < 200 || $http_code >= 300 \vert{}\vert{} !isset($res['prompt_id'])) {
+        if ($http_code < 200 || $http_code >= 300 || !isset($res['prompt_id'])) {
             $detalle =$res['error']['message'] ?? $res['error'] ?? $respuesta;
             throw new Exception(
-                'ComfyUI rechaz¨® la fusi¨®n: ' . (is_string($detalle) ? $detalle : json_encode($detalle))
+                'ComfyUI rechazï¿½ï¿½ la fusiï¿½ï¿½n: ' . (is_string($detalle) ? $detalle : json_encode($detalle))
             );
         }
 
@@ -264,13 +264,13 @@ if ($action === 'fusionar_caras_reactor') {
         if (!empty($base_models_dir)) {
             $ruta_esperada = str_replace(['\\', '/'], DIRECTORY_SEPARATOR,$base_models_dir . '/reactor/faces/' . $archivo_final);$intentos = 0;
             while (!file_exists($ruta_esperada) &&$intentos < 20) {
-                usleep(100000); // Espera 0.1s por intento (m¨¢x. 2 segundos)
+                usleep(100000); // Espera 0.1s por intento (mï¿½ï¿½x. 2 segundos)
                 clearstatcache(true, $ruta_esperada);$intentos++;
             }
         }
 
-        // 5. Registrar la fusi¨®n en la base de datos
-        // ComfyUI ha aceptado el trabajo, pero todav¨ªa puede estar terminando en segundo plano
+        // 5. Registrar la fusiï¿½ï¿½n en la base de datos
+        // ComfyUI ha aceptado el trabajo, pero todavï¿½ï¿½a puede estar terminando en segundo plano
         $stmt_ins =$pdo->prepare(
             "INSERT INTO reactor_faces (user_id, face_name, filename) VALUES (?, ?, ?)"
         );

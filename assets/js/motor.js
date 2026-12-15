@@ -658,7 +658,7 @@ async function autoCaptionReference(imageId, btnElement) {
     const imgEl = document.getElementById(imageId);
     if (!imgEl.src || imgEl.src === '') return;
     const originalText = btnElement.innerHTML;
-    btnElement.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Analizando...';
+    btnElement.innerHTML = `<span class="spinner-border spinner-border-sm"></span> ${GartyLang.btn_analyzing || 'Analizando...'}`;
     btnElement.disabled = true;
         
     try {
@@ -907,9 +907,10 @@ async function eliminarModeloRostro() {
     const filename = select.value;
     const faceName = select.options[select.selectedIndex].text;
     
+    const delFaceText = (GartyLang.swal_del_face_text || 'Vas a quitar a "{name}" de tu galería. ¿Estás seguro?').replace('{name}', faceName);
     const confirm = await SwalDark.fire({
         title: GartyLang.swal_del_face_title || '¿Eliminar rostro?',
-        text: `Vas a quitar a "${faceName}" de tu galería. ¿Estás seguro?`,
+        text: delFaceText,
         icon: 'warning',
         showCancelButton: true,
         confirmButtonColor: '#d33',
@@ -937,23 +938,39 @@ async function eliminarModeloRostro() {
         select.value = "";
         handleSavedFaceSelection();
     } catch (e) {
-        SwalDark.fire({ icon: 'error', title: 'Error', text: e.message });
+        SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title || 'Error', text: e.message });
     }
 }
 
-async function cargarRostrosGuardados() {
+async function cargarRostrosGuardados(forzar = false) {
     const select = document.getElementById('reactorSavedFaces');
-    if (!select || select.options.length > 1) return; // Evita recargas innecesarias
+    if (!select || (!forzar && select.options.length > 1)) return;
     try {
-        let fd = new FormData(); fd.append('action', 'obtener_caras_reactor');
+        const fd = new FormData();
+        fd.append('action', 'obtener_caras_reactor');
         const res = await fetch('procesar.php', { method: 'POST', body: fd });
-        const data = await res.json();
-        if (data.success && data.caras) {
-            const optTemp = typeof GartyLang !== 'undefined' && GartyLang.opt_reac_temporal ? GartyLang.opt_reac_temporal : 'Subir imagen temporal';
-            const optionsHTML = data.caras.map(c => `<option value="${c.filename}">${c.face_name}</option>`).join('');
-            select.innerHTML = `<option value="">-- ${optTemp} --</option>` + optionsHTML;
+        const raw = await res.text();
+        let data;
+        try {
+            data = JSON.parse(raw);
+        } catch (parseErr) {
+            console.error('Respuesta no JSON en obtener_caras_reactor:', raw.slice(0, 300));
+            return;
         }
-    } catch (e) { console.warn("Error cargando rostros:", e); }
+        if (data.success && Array.isArray(data.caras)) {
+            const optTemp = (typeof GartyLang !== 'undefined' && GartyLang.opt_reac_temporal) ? GartyLang.opt_reac_temporal : 'Subir imagen temporal';
+            const optionsHTML = data.caras.map(c => {
+                const val = typeof c === 'string' ? c : (c.filename || '');
+                const lbl = typeof c === 'string' ? c : (c.face_name || val);
+                return `<option value="${val}">${lbl}</option>`;
+            }).join('');
+            select.innerHTML = `<option value="">-- ${optTemp} --</option>` + optionsHTML;
+        } else {
+            console.warn('obtener_caras_reactor sin caras o con error:', data);
+        }
+    } catch (e) {
+        console.warn('Error cargando rostros:', e);
+    }
 }
 
 async function guardarModeloRostro() {
@@ -961,11 +978,11 @@ async function guardarModeloRostro() {
     const nameInput = document.getElementById('newFaceName');
     const faceName = nameInput.value.trim();
     
-    if (!currentFaceBase64) { SwalDark.fire({ icon: 'warning', title: GartyLang.swal_err_title || 'Atención', text: 'Sube una imagen de referencia primero.' }); return; }
-    if (!faceName) { SwalDark.fire({ icon: 'warning', title: GartyLang.swal_err_title || 'Atención', text: 'Escribe un nombre para el rostro.' }); return; }
+    if (!currentFaceBase64) { SwalDark.fire({ icon: 'warning', title: GartyLang.avis_atencio || 'Atención', text: GartyLang.err_reac_upload_first || 'Sube una imagen de referencia primero.' }); return; }
+	if (!faceName) { SwalDark.fire({ icon: 'warning', title: GartyLang.avis_atencio || 'Atención', text: GartyLang.err_reac_no_name || 'Escribe un nombre para el rostro.' }); return; }
 
-    const originalBtnHtml = btn.innerHTML;
-    btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Guardando...`;
+	const originalBtnHtml = btn.innerHTML;
+	btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> ${GartyLang.btn_saving || 'Guardando...'}`;
     btn.disabled = true;
 
     try {
@@ -975,12 +992,12 @@ async function guardarModeloRostro() {
         const data = await res.json();
         if (data.error) throw new Error(data.error);
         if (data.success) {
-            SwalDark.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Modelo de rostro extraído', showConfirmButton: false, timer: 2000 });
+            SwalDark.fire({ toast: true, position: 'top-end', icon: 'success', title: GartyLang.msg_face_saved || 'Modelo de rostro extraído', showConfirmButton: false, timer: 2000 });
             nameInput.value = ''; toggleSaveFaceForm();
             document.getElementById('reactorSavedFaces').innerHTML = `<option value="">-- ${GartyLang.opt_reac_temporal || 'Subir imagen temporal'} --</option>`;
             setTimeout(cargarRostrosGuardados, 1500); 
         }
-    } catch (e) { SwalDark.fire({ icon: 'error', title: 'Error', text: e.message }); } 
+    } catch (e) { SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title || 'Error', text: e.message }); }	
     finally { btn.innerHTML = originalBtnHtml; btn.disabled = false; }
 }
 // -----------------------------------------------
@@ -1043,11 +1060,11 @@ async function fusionarModelosRostro() {
         SwalDark.fire({ icon: 'warning', title: GartyLang.swal_miss_data_title, text: GartyLang.swal_blend_miss_text || 'Elige los dos rostros y escribe un nombre para la fusión.' });
         return;
     }
-
-    if (face1 === face2) {
-        SwalDark.fire({ icon: 'warning', title: 'Atención', text: GartyLang.err_reac_same_face || 'Selecciona dos rostros diferentes para fusionar.' });
-        return;
-    }
+	
+	if (face1 === face2) {
+		SwalDark.fire({ icon: 'warning', title: GartyLang.avis_atencio || 'Atención', text: GartyLang.err_reac_same_face || 'Selecciona dos rostros diferentes para fusionar.' });
+		return;
+	}
 
     const btn = document.getElementById('btnBlendFaceModel');
     const oldHtml = btn ? btn.innerHTML : '';
@@ -1091,14 +1108,14 @@ async function fusionarModelosRostro() {
                 showConfirmButton: false
             });
         } else {
-            throw new Error(data.error || 'Error desconocido al fusionar.');
+            throw new Error(data.error || GartyLang.err_reac_blend_unknown || 'Error desconocido al fusionar.');
         }
     } catch (e) {
         if (btn) {
             btn.disabled = false;
             btn.innerHTML = oldHtml;
         }
-        SwalDark.fire({ icon: 'error', title: 'Error', text: e.message });
+        SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title || 'Error', text: e.message });
     }
 }
 
@@ -1311,7 +1328,7 @@ function toggleDDColorPuro(activo) {
                 btnDirecto.style.removeProperty('display');
                 btnDirecto.classList.remove('d-none'); btnDirecto.style.setProperty('display', 'inline-block', 'important');
                 btnDirecto.dataset.oldText = btnDirecto.innerHTML;
-                btnDirecto.innerHTML = '<i class="bi bi-palette-fill"></i> Colorear Directo';
+                btnDirecto.innerHTML = '<i class="bi bi-palette-fill"></i> ' + (GartyLang.btn_apply_ddcolor || 'Colorear Directo');
                 btnDirecto.className = 'btn flex-grow-1 text-light fw-bold shadow btn-danger';
             }
         } else {
@@ -3026,8 +3043,8 @@ document.getElementById('promptForm').onsubmit = async (e) => {
 
     if (selValue === '[CHAT]') {
         let msgHistory = idea;
-        if (tieneDocsChat) msgHistory += "\n[El usuario ha adjuntado un documento para analizar]";
-        if (tieneImgsChat) msgHistory += "\n[El usuario ha adjuntado una imagen para analizar]";
+        if (tieneDocsChat) msgHistory += "\n" + (GartyLang.chat_hist_doc_attached || "[El usuario ha adjuntado un documento para analizar]");
+		if (tieneImgsChat) msgHistory += "\n" + (GartyLang.chat_hist_img_attached || "[El usuario ha adjuntado una imagen para analizar]");
         window.chatHistory.push({ role: 'user', content: msgHistory });
     }
     // 👆 HASTA AQUÍ 👆
@@ -3114,7 +3131,7 @@ document.getElementById('promptForm').onsubmit = async (e) => {
                                 } catch (e) {}
                             }
                         }
-                        if (!dataPrompt) dataPrompt = { error: "Respuesta vacía" };
+                        if (!dataPrompt) dataPrompt = { error: GartyLang.err_empty_response || "Respuesta vacía" };
 
                         if (dataPrompt.error) {
                             if ((dataPrompt.error.includes("vacía") || dataPrompt.error.includes("empty")) && retries > 0) {
@@ -3283,7 +3300,7 @@ async function runLlm() {
     
     try {
         const res = await fetch('procesar.php', { method: 'POST', body: fd });
-        if (!res.ok) throw new Error("Error de conexión con el servidor");
+        if (!res.ok) throw new Error(GartyLang.err_net_server || "Error de conexión con el servidor");
 
         // --- INICIO DE LECTURA STREAMING ---
         const reader = res.body.getReader();
@@ -3318,7 +3335,8 @@ async function runLlm() {
                     if (chunkText) {
                         textoIAResolucion += chunkText;
                         // Pintamos en tiempo real y ocultamos el XML de los modelos abliterated
-                        resBox.innerText = textoIAResolucion.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*/gi, '\n[Pensando...]\n');
+                        const txtThinking = GartyLang.llm_thinking_tag || '[Pensando...]';
+						resBox.innerText = textoIAResolucion.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*/gi, `\n${txtThinking}\n`);
                     }
 
                     if (data.new_prompt_id) currentPromptId = data.new_prompt_id;
@@ -4381,7 +4399,8 @@ window.recolectarImagenGpu = async function(promptId, isPolling = false) {
                             tarea.btnElement.disabled = false; 
                         }, 3000);
                     } else {
-                        tarea.btnElement.innerText = `${typeof GartyLang !== 'undefined' && GartyLang.btn_procesando ? GartyLang.btn_procesando : 'Procesando...'} (quedan ${pendientesMismoBoton})...`;
+                        const txtRestantes = (typeof GartyLang !== 'undefined' && GartyLang.lbl_remaining) ? GartyLang.lbl_remaining : 'quedan';
+						tarea.btnElement.innerText = `${typeof GartyLang !== 'undefined' && GartyLang.btn_procesando ? GartyLang.btn_procesando : 'Procesando...'} (${txtRestantes} ${pendientesMismoBoton})...`;
                     }
                 }
             } else {
@@ -4422,7 +4441,7 @@ window.recolectarImagenGpu = async function(promptId, isPolling = false) {
         
         // Solo abortamos si hay 15 errores de red CONSECUTIVOS
         if (tarea.erroresRed > 15) { 
-            window.abortarRadarPorAtasco(promptId, tarea, false, "Error de red continuo");
+            window.abortarRadarPorAtasco(promptId, tarea, false, GartyLang.err_radar_net_continuous || "Error de red continuo");
         } else {
             setTimeout(() => window.recolectarImagenGpu(promptId, isPolling), 3000);
         }
@@ -5210,11 +5229,11 @@ window.ejecutarAutoArquitecto = async function() {
             
             return;
         } else {
-            SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_enrutador || 'Error', text: data.error || 'No se pudo procesar la regla.' });
+            SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_enrutador || 'Error', text: data.error || GartyLang.err_auto_arch_rule || 'No se pudo procesar la regla.' });
         }
     } catch (error) {
         console.error("Error en Auto-Arquitecto:", error);
-        SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_enrutador || 'Error', text: "Error de red al contactar al enrutador." });
+        SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_enrutador || 'Error', text: GartyLang.err_auto_arch_net || "Error de red al contactar al enrutador." });
     }
     
     btn.innerHTML = iconoOriginal;
@@ -5848,6 +5867,7 @@ window.actualizarUxHerramientasDiT = function() {
 
 document.addEventListener('DOMContentLoaded', () => {
     window.cargarModelosIpAdapter();
+	if (typeof cargarRostrosGuardados === 'function') cargarRostrosGuardados();
     const modSel = document.getElementById('modelSelector');
     if (modSel) {
         modSel.addEventListener('change', () => {

@@ -795,6 +795,22 @@ return [
     'swal_xy_no_img' => "Please upload or load a base image on the canvas before running the Denoise Test.",
     'swal_xy_no_lora' => "Please enable and select at least one LoRA in the panel before running the LoRA Test.",
     'swal_xy_title' => "X/Y Lab",
+	'btn_analyzing'          => "Analyzing...",
+    'btn_saving'             => "Saving...",
+    'btn_apply_ddcolor'      => "Direct Colorize",
+    'swal_del_face_text'     => "You are about to remove \"{name}\" from your gallery. Are you sure?",
+    'err_reac_upload_first'  => "Upload a reference image first.",
+    'err_reac_no_name'       => "Enter a name for the face.",
+    'msg_face_saved'         => "Face model extracted",
+    'err_reac_blend_unknown' => "Unknown error while blending.",
+    'err_empty_response'     => "Empty response",
+    'llm_thinking_tag'       => "[Thinking...]",
+    'lbl_remaining'          => "left",
+    'err_radar_net_continuous' => "Continuous network error",
+    'err_auto_arch_rule'     => "Could not process the rule.",
+    'err_auto_arch_net'      => "Network error contacting the router.",
+    'chat_hist_doc_attached' => "[The user attached a document for analysis]",
+    'chat_hist_img_attached' => "[The user attached an image for analysis]",
 
     // ==============================================================================
     // 08. CHAT, RADAR Y MOTOR DE TEXTO (LLM)

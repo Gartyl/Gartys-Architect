@@ -795,6 +795,22 @@ return [
     'swal_xy_no_img' => "Sube o carga una imagen base en el lienzo antes de lanzar el Test de Denoise.",
     'swal_xy_no_lora' => "Activa y selecciona al menos un LoRA en el panel antes de lanzar el Test de LoRA.",
     'swal_xy_title' => "Laboratorio X/Y",
+	'btn_analyzing'          => "Analizando...",
+    'btn_saving'             => "Guardando...",
+    'btn_apply_ddcolor'      => "Colorear Directo",
+    'swal_del_face_text'     => "Vas a quitar a \"{name}\" de tu galería. ¿Estás seguro?",
+    'err_reac_upload_first'  => "Sube una imagen de referencia primero.",
+    'err_reac_no_name'       => "Escribe un nombre para el rostro.",
+    'msg_face_saved'         => "Modelo de rostro extraído",
+    'err_reac_blend_unknown' => "Error desconocido al fusionar.",
+    'err_empty_response'     => "Respuesta vacía",
+    'llm_thinking_tag'       => "[Pensando...]",
+    'lbl_remaining'          => "quedan",
+    'err_radar_net_continuous' => "Error de red continuo",
+    'err_auto_arch_rule'     => "No se pudo procesar la regla.",
+    'err_auto_arch_net'      => "Error de red al contactar al enrutador.",
+    'chat_hist_doc_attached' => "[El usuario ha adjuntado un documento para analizar]",
+    'chat_hist_img_attached' => "[El usuario ha adjuntado una imagen para analizar]",
 
     // ==============================================================================
     // 08. CHAT, RADAR Y MOTOR DE TEXTO (LLM)
