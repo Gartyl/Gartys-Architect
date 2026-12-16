@@ -11,6 +11,8 @@ let currentSessionFingerprint = ""; // NUEVO: Huella de sesión inteligente
 let currentDocumentText = "";
 let currentImageBase64 = null;
 window.currentVideoBase64 = null;
+window.currentEndFrameBase64 = null;
+window.currentEndFrameName = '';
 let currentAudioBase64 = null;
 let currentFaceBase64 = null;
 let currentIpAdapterBase64 = null;
@@ -382,6 +384,8 @@ window.clearUploadData = function(keepTray = false) {
     document.querySelectorAll('.chat-multi-badge').forEach(b => b.remove());
     currentImageBase64 = null;
     window.currentVideoBase64 = null;
+	window.currentEndFrameBase64 = null;
+	window.currentEndFrameName = '';
     window.currentVideoMode = 'continue';
     currentDocumentText = "";
     window.rawUploadedDataUrl = null;
@@ -406,6 +410,7 @@ window.clearUploadData = function(keepTray = false) {
     const vidBadge = document.getElementById('videoBadge'); if (vidBadge) vidBadge.remove();
     const vidControls = document.getElementById('videoModeControls'); if (vidControls) vidControls.remove();
     const mainImgBadge = document.getElementById('mainImgBadge'); if (mainImgBadge) mainImgBadge.remove();
+	const endFrameBox = document.getElementById('endFrameSlot'); if (endFrameBox) endFrameBox.remove();
     const audBadge = document.getElementById('audioBadge'); if (audBadge) audBadge.remove();
     const vidFrame = document.getElementById('videoFramePreview'); if (vidFrame) vidFrame.remove(); // LIMPIEZA DEL FRAME
     
@@ -574,14 +579,22 @@ function setBaseImageFromDataUrl(dataUrl, fileName = '', isRecalc = false) {
             if (visorContainer) visorContainer.style.display = 'block';
             
             if (imgPreviewContainer) {
-                const txtQuitar = (typeof GartyLang !== 'undefined' && GartyLang.btn_quitar) ? GartyLang.btn_quitar : 'Quitar';
-                imgPreviewContainer.insertAdjacentHTML('afterbegin', `
-                <div id="mainImgBadge" class="badge bg-primary text-white p-3 mt-2 mb-2 fs-6 w-100 text-start shadow-sm d-flex align-items-center">
-                    <span class="text-truncate"><i class="bi bi-image fs-4 me-2"></i> ${displayImgName}</span>
-                    <i class="bi bi-x-circle ms-auto fs-5 text-white" style="cursor:pointer;" onclick="clearUploadData(true)" title="${txtQuitar}"></i>
-                </div>`);
-                imgPreviewContainer.style.display = 'block';
-            }
+			   const txtQuitar = (typeof GartyLang !== 'undefined' && GartyLang.btn_quitar) ? GartyLang.btn_quitar : 'Quitar';
+			   const oldEndSlot = document.getElementById('endFrameSlot');
+			   if (oldEndSlot) oldEndSlot.remove();
+			   imgPreviewContainer.insertAdjacentHTML('afterbegin', `
+			   <div id="mainImgBadge" class="badge bg-primary text-white p-3 mt-2 mb-2 fs-6 w-100 text-start shadow-sm d-flex align-items-center">
+				   <span class="text-truncate"><i class="bi bi-image fs-4 me-2"></i> ${displayImgName}</span>
+				   <i class="bi bi-x-circle ms-auto fs-5 text-white" style="cursor:pointer;" onclick="clearUploadData(true)" title="${txtQuitar}"></i>
+			   </div>`);
+			   if (sel === '[VIDEO]' && typeof window.renderizarSlotFotogramaFinal === 'function') {
+				   window.renderizarSlotFotogramaFinal();
+			   } else {
+				   window.currentEndFrameBase64 = null;
+				   window.currentEndFrameName = '';
+			   }
+			   imgPreviewContainer.style.display = 'block';
+			}
             const zoomControls = document.getElementById('lienzoZoomControls');
             if (zoomControls) zoomControls.style.display = displayToolbar;
         }
@@ -1512,33 +1525,52 @@ if (mainImageInput) {
                 fullReader.readAsDataURL(file);
             });
 
-            // 2. Extracción de fotograma
+            // 2. Extracción de fotograma y vista previa interactiva para V2V
+            if (window.currentVideoBlobUrl) {
+                try { URL.revokeObjectURL(window.currentVideoBlobUrl); } catch (e) {}
+            }
             const videoURL = URL.createObjectURL(file);
+            window.currentVideoBlobUrl = videoURL;
             const videoElement = document.createElement('video'); videoElement.src = videoURL; videoElement.muted = true;
-            
+
             const renderBadge = () => {
                 const canvas = document.createElement('canvas'); canvas.width = videoElement.videoWidth; canvas.height = videoElement.videoHeight;
                 canvas.getContext('2d').drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-                currentImageBase64 = canvas.toDataURL('image/png'); currentDocumentText = ""; 
-                
+                currentImageBase64 = canvas.toDataURL('image/png'); currentDocumentText = "";
+
+                const vidDur = (Number.isFinite(videoElement.duration) && videoElement.duration > 0) ? videoElement.duration : 0;
+                window.currentVideoDuration = vidDur;
+                const durStr = vidDur > 0 ? vidDur.toFixed(2) : '0.00';
+
                 const imgPreviewContainer = document.getElementById('imgPreviewContainer');
-                const txtFrameExt   = (typeof GartyLang !== 'undefined' && GartyLang.msg_frame_extracted) ? GartyLang.msg_frame_extracted : 'Frame extraído:';
-                const txtQuitar     = (typeof GartyLang !== 'undefined' && GartyLang.btn_quitar) ? GartyLang.btn_quitar : 'Quitar';
-                const txtVidAccion  = (typeof GartyLang !== 'undefined' && GartyLang.vid_action_lbl) ? GartyLang.vid_action_lbl : 'Acción:';
-                const txtVidCont    = (typeof GartyLang !== 'undefined' && GartyLang.vid_mode_continue) ? GartyLang.vid_mode_continue : '⏭️ Continuar escena';
-                const txtVidV2V     = (typeof GartyLang !== 'undefined' && GartyLang.vid_mode_v2v) ? GartyLang.vid_mode_v2v : '✨ Editar / Mejorar (V2V Denoise)';
-                const txtVidGuide   = (typeof GartyLang !== 'undefined' && GartyLang.vid_mode_guide) ? GartyLang.vid_mode_guide : '🧩 Guía / Restaurar (LTX IC-LoRA)';
-                const txtVidDenLbl  = (typeof GartyLang !== 'undefined' && GartyLang.vid_v2v_denoise_lbl) ? GartyLang.vid_v2v_denoise_lbl : 'Fuerza de edición (Denoise)';
-                const txtVidDenHint = (typeof GartyLang !== 'undefined' && GartyLang.vid_v2v_denoise_hint) ? GartyLang.vid_v2v_denoise_hint : '0.25–0.40 pulido sutil · 0.45–0.70 reestilizado (LTX, Wan, Hunyuan)';
+                const _gl = (k, fb) => (typeof GartyLang !== 'undefined' && GartyLang[k]) ? GartyLang[k] : fb;
+                const txtFrameExt    = _gl('msg_frame_extracted', 'Frame extraído:');
+                const txtQuitar      = _gl('btn_quitar', 'Quitar');
+                const txtVidAccion   = _gl('vid_action_lbl', 'Acción:');
+                const txtVidCont     = _gl('vid_mode_continue', '⏭️ Continuar escena');
+                const txtVidV2V      = _gl('vid_mode_v2v', '✨ Editar / Mejorar (V2V Denoise)');
+                const txtVidGuide    = _gl('vid_mode_guide', '🧩 Guía / Restaurar (LTX IC-LoRA)');
+                const txtVidDenLbl   = _gl('vid_v2v_denoise_lbl', 'Fuerza de edición (Denoise)');
+                const txtVidDenHint  = _gl('vid_v2v_denoise_hint', '0.25–0.40 pulido sutil · 0.45–0.70 reestilizado (LTX, Wan, Hunyuan)');
+                const txtRangeLbl    = _gl('vid_v2v_range_lbl', 'Tramo a procesar (Inicio / Fin)');
+                const txtStartLbl    = _gl('vid_v2v_start', 'Inicio (s)');
+                const txtEndLbl      = _gl('vid_v2v_end', 'Fin (s)');
+                const txtMarkStart   = _gl('vid_v2v_mark_start', 'Usar instante actual como Inicio');
+                const txtMarkEnd     = _gl('vid_v2v_mark_end', 'Usar instante actual como Fin');
+                const txtResetRange  = _gl('vid_v2v_reset_range', 'Vídeo completo');
+                const txtReinsertLbl = _gl('vid_v2v_reinsert_lbl', 'Reinsertar tramo editado en el vídeo original (FFmpeg)');
+                const txtReinsertHnt = _gl('vid_v2v_reinsert_hint', 'Conserva intactos el principio, el final y el audio del clip original.');
 
                 const oldVidBadge = document.getElementById('videoBadge'); if (oldVidBadge) oldVidBadge.remove();
                 const oldVidControls = document.getElementById('videoModeControls'); if (oldVidControls) oldVidControls.remove();
                 const oldMainImgBadge = document.getElementById('mainImgBadge'); if (oldMainImgBadge) oldMainImgBadge.remove();
+				window.currentEndFrameBase64 = null;
+				window.currentEndFrameName = '';
+				const oldEndFrameSlot = document.getElementById('endFrameSlot'); if (oldEndFrameSlot) oldEndFrameSlot.remove();
                 const oldVidFrame = document.getElementById('videoFramePreview'); if (oldVidFrame) oldVidFrame.remove();
 
                 window.currentVideoMode = 'continue';
 
-                // Ocultamos el visor de inpaint porque esto es un vídeo, no pintamos sobre él
                 const visor = document.getElementById('visorEdicionContainer');
                 if (visor) visor.style.display = 'none';
 
@@ -1557,6 +1589,7 @@ if (mainImageInput) {
                                 <option value="v2v_guide">${txtVidGuide}</option>
                             </select>
                         </div>
+
                         <div id="v2vDenoiseBox" class="mt-2 pt-2 border-top border-secondary" style="display:none;">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <label for="v2vDenoiseRange" class="form-label mb-0 text-info">${txtVidDenLbl}</label>
@@ -1566,19 +1599,120 @@ if (mainImageInput) {
                                    oninput="document.getElementById('v2vDenoiseVal').textContent = parseFloat(this.value).toFixed(2)">
                             <div class="text-muted" style="font-size:0.75rem;">${txtVidDenHint}</div>
                         </div>
+
+                        <div id="v2vRangeBox" class="mt-2 pt-2 border-top border-secondary" style="display:none;">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="text-info fw-semibold"><i class="bi bi-scissors me-1"></i>${txtRangeLbl}</span>
+                                <span id="v2vRangeInfo" class="badge bg-dark border border-info text-info">${durStr}s</span>
+                            </div>
+                            <video id="v2vRangePlayer" src="${videoURL}" controls muted playsinline class="w-100 rounded mb-2" style="max-height: 190px; background: #000; border: 1px solid rgba(13,202,240,0.45);"></video>
+                            <div class="row g-2 align-items-end">
+                                <div class="col-5">
+                                    <label for="v2vStartSec" class="form-label mb-1 text-secondary" style="font-size:0.75rem;">${txtStartLbl}</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="number" id="v2vStartSec" class="form-control bg-dark text-light border-secondary" min="0" max="${durStr}" step="0.1" value="0" oninput="window.actualizarResumenRangoV2V()">
+                                        <button type="button" class="btn btn-outline-info" onclick="window.marcarTiempoV2V('start')" title="${txtMarkStart}"><i class="bi bi-skip-start-fill"></i></button>
+                                    </div>
+                                </div>
+                                <div class="col-5">
+                                    <label for="v2vEndSec" class="form-label mb-1 text-secondary" style="font-size:0.75rem;">${txtEndLbl}</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="number" id="v2vEndSec" class="form-control bg-dark text-light border-secondary" min="0" max="${durStr}" step="0.1" value="${durStr}" oninput="window.actualizarResumenRangoV2V()">
+                                        <button type="button" class="btn btn-outline-info" onclick="window.marcarTiempoV2V('end')" title="${txtMarkEnd}"><i class="bi bi-skip-end-fill"></i></button>
+                                    </div>
+                                </div>
+                                <div class="col-2 d-grid">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.resetRangoV2V()" title="${txtResetRange}"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                </div>
+                            </div>
+                            <div id="v2vCapWarnBox" class="text-warning mt-1 d-none" style="font-size:0.74rem;">
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i>${_gl('vid_v2v_cap_warn', 'Excede el tope seguro de VRAM; el motor recortará el final del tramo.')}
+                            </div>
+                            <div class="form-check form-switch mt-2 pt-2 border-top border-secondary" style="border-color: rgba(255,255,255,0.1) !important;">
+                                <input class="form-check-input" type="checkbox" id="v2vReinsertCheck" style="cursor:pointer;">
+                                <label class="form-check-label text-light" for="v2vReinsertCheck" style="cursor:pointer;">${txtReinsertLbl}</label>
+                                <div class="text-secondary" style="font-size:0.73rem;">${txtReinsertHnt}</div>
+                            </div>
+                        </div>
                     </div>
                     <img id="videoFramePreview" src="${currentImageBase64}" class="img-fluid rounded shadow-sm mt-1 mb-2" style="max-height: 200px; border: 2px solid #ffc107;">`);
                     imgPreviewContainer.style.display = 'block';
                 }
 
-                if (typeof window.onVideoActionModeChange !== 'function') {
-                    window.onVideoActionModeChange = (val) => {
-                        window.currentVideoMode = val || 'continue';
-                        const box = document.getElementById('v2vDenoiseBox');
-                        if (box) box.style.display = (val === 'v2v') ? 'block' : 'none';
-                    };
-                }
-                URL.revokeObjectURL(videoURL);
+                window.actualizarResumenRangoV2V = () => {
+                    const startEl = document.getElementById('v2vStartSec');
+                    const endEl   = document.getElementById('v2vEndSec');
+                    const infoEl  = document.getElementById('v2vRangeInfo');
+                    const warnEl  = document.getElementById('v2vCapWarnBox');
+                    if (!startEl || !endEl || !infoEl) return;
+
+                    const maxDur = window.currentVideoDuration || 0;
+                    let s = Math.max(0, parseFloat(startEl.value) || 0);
+                    let e = Math.max(0, parseFloat(endEl.value) || 0);
+                    if (maxDur > 0) {
+                        if (s > maxDur) s = maxDur;
+                        if (e > maxDur) e = maxDur;
+                    }
+                    const span = Math.max(0, e - s);
+                    const modTxt = (document.getElementById('modelSelector')?.selectedOptions?.[0]?.text || '').toLowerCase();
+                    const fpsEst = modTxt.includes('wan') ? 16 : 24;
+                    const capEst = (modTxt.includes('wan') || modTxt.includes('hunyuan')) ? 129 : 161;
+                    const estFrames = Math.round(span * fpsEst);
+
+                    infoEl.textContent = `${span.toFixed(2)}s (~${estFrames}f)`;
+                    const excede = estFrames > capEst;
+                    infoEl.classList.toggle('border-warning', excede);
+                    infoEl.classList.toggle('text-warning', excede);
+                    infoEl.classList.toggle('border-info', !excede);
+                    infoEl.classList.toggle('text-info', !excede);
+                    if (warnEl) warnEl.classList.toggle('d-none', !excede);
+                };
+
+                window.marcarTiempoV2V = (tipo) => {
+                    const player  = document.getElementById('v2vRangePlayer');
+                    const startEl = document.getElementById('v2vStartSec');
+                    const endEl   = document.getElementById('v2vEndSec');
+                    if (!player || !startEl || !endEl) return;
+
+                    const t = Number(player.currentTime || 0).toFixed(2);
+                    if (tipo === 'start') {
+                        startEl.value = t;
+                        if (parseFloat(endEl.value) <= parseFloat(t)) {
+                            endEl.value = (window.currentVideoDuration || parseFloat(t)).toFixed(2);
+                        }
+                    } else {
+                        endEl.value = t;
+                        if (parseFloat(startEl.value) >= parseFloat(t)) {
+                            startEl.value = '0.00';
+                        }
+                    }
+                    window.actualizarResumenRangoV2V();
+                };
+
+                window.resetRangoV2V = () => {
+                    const startEl = document.getElementById('v2vStartSec');
+                    const endEl   = document.getElementById('v2vEndSec');
+                    if (startEl) startEl.value = '0';
+                    if (endEl) endEl.value = (window.currentVideoDuration || 0).toFixed(2);
+                    window.actualizarResumenRangoV2V();
+                };
+
+                window.onVideoActionModeChange = (val) => {
+                    window.currentVideoMode = val || 'continue';
+                    const isV2V = (val === 'v2v' || val === 'v2v_guide');
+                    const denBox   = document.getElementById('v2vDenoiseBox');
+                    const rangeBox = document.getElementById('v2vRangeBox');
+                    const thumbImg = document.getElementById('videoFramePreview');
+                    const player   = document.getElementById('v2vRangePlayer');
+
+                    if (denBox) denBox.style.display = (val === 'v2v') ? 'block' : 'none';
+                    if (rangeBox) rangeBox.style.display = isV2V ? 'block' : 'none';
+                    if (thumbImg) thumbImg.style.display = isV2V ? 'none' : 'inline-block';
+                    if (!isV2V && player) player.pause();
+                    if (isV2V && typeof window.actualizarResumenRangoV2V === 'function') {
+                        window.actualizarResumenRangoV2V();
+                    }
+                };
             };
 
             videoElement.onloadeddata = () => {
@@ -1826,6 +1960,12 @@ function updateUIForSelector(sel) {
         else { btnEmbeddings.hidden = false; btnEmbeddings.classList.remove('d-none'); btnEmbeddings.style.removeProperty('display'); }
     }
     
+	const btnCast = document.getElementById('btnCast');
+	if (btnCast) {
+		if (!cfg.wildcards) { btnCast.hidden = true; btnCast.classList.add('d-none'); }
+		else { btnCast.hidden = false; btnCast.classList.remove('d-none'); btnCast.style.removeProperty('display'); }
+	}
+	
     if (lblIdea) lblIdea.innerHTML = typeof GartyLang !== 'undefined' ? GartyLang.tit_idea : 'Idea Inicial';
     if (descInput) descInput.placeholder = cfg.placeholder === 'chat' ? (typeof GartyLang !== 'undefined' ? GartyLang.txt_xat_mensaje : 'Escribe un mensaje...') : (typeof GartyLang !== 'undefined' ? GartyLang.txt_arrast_png : 'Arrastra un PNG...');
     if (btnGaleria) btnGaleria.classList.remove('d-none');
@@ -2204,7 +2344,9 @@ if (mainSelector) {
         document.getElementById('descripcion').value = ""; 
         const imageInput = document.getElementById('imageInput'); if(imageInput) imageInput.value = ""; 
         if(typeof clearAudio === 'function') clearAudio(); 
-        document.getElementById('imgPreviewContainer').style.display = 'none'; currentDocumentText = ""; currentImageBase64 = null; 
+        document.getElementById('imgPreviewContainer').style.display = 'none'; currentDocumentText = ""; currentImageBase64 = null;
+		window.currentEndFrameBase64 = null; window.currentEndFrameName = '';
+		const endSlotCat = document.getElementById('endFrameSlot'); if (endSlotCat) endSlotCat.remove();
         
         // Limpiar la bandeja al cambiar de categoría
         if (typeof window.renderizarBandeja === 'function') {
@@ -2621,10 +2763,21 @@ function appendUIParametersToFormData(fd, forceSingle = false) {
                 fd.append('video_mode', vMode);
                 const vDenEl = document.getElementById('v2vDenoiseRange');
                 if (vDenEl) fd.append('v2v_denoise', vDenEl.value);
+				if (vMode !== 'continue') {
+                    const vStartEl = document.getElementById('v2vStartSec');
+                    const vEndEl   = document.getElementById('v2vEndSec');
+                    const vReinEl  = document.getElementById('v2vReinsertCheck');
+                    if (vStartEl) fd.append('v2v_start_sec', vStartEl.value || '0');
+                    if (vEndEl)   fd.append('v2v_end_sec', vEndEl.value || '0');
+                    if (vReinEl)  fd.append('v2v_reinsert', vReinEl.checked ? '1' : '0');
+                }
             }
         } else {
-            fd.append('init_image', currentImageBase64.split(',')[1]);
-        }
+		   fd.append('init_image', currentImageBase64.split(',')[1]);
+		   if (activeSelector === '[VIDEO]' && typeof window.currentEndFrameBase64 === 'string' && window.currentEndFrameBase64.includes(',')) {
+			   fd.append('end_image', window.currentEndFrameBase64.split(',')[1]);
+		   }
+	    }
         if (editToolsActive) {
             const extractedMask = extractMaskBase64();
             if (extractedMask) { fd.append('mask_data', extractedMask); }
@@ -3789,11 +3942,12 @@ async function runGpu(mode = 'directo') {
         : 121;
 
 	const esPureRembg = Boolean(document.getElementById('rembgToggle')?.checked && document.getElementById('pureRembgToggle')?.checked);
-    if (originalCategory === '[VIDEO]' && !esModeloSeedVR2Activo() && !esPureRembg && numFrames > maxFramesPermitidos) {
+    const storyboardCfg = (typeof window.obtenerConfigStoryboardActiva === 'function') ? window.obtenerConfigStoryboardActiva() : null;
+    if (originalCategory === '[VIDEO]' && !esModeloSeedVR2Activo() && !esPureRembg && (storyboardCfg || numFrames > maxFramesPermitidos)) {
         if (typeof lanzarVideoEncadenado === 'function') {
-            lanzarVideoEncadenado(fd, numFrames, maxFramesPermitidos).finally(() => _actualizarBotonRender(buttonUsed, 'restaurar', originalBtnText));
+            lanzarVideoEncadenado(fd, numFrames, maxFramesPermitidos, storyboardCfg).finally(() => _actualizarBotonRender(buttonUsed, 'restaurar', originalBtnText));
         }
-        return; 
+        return;
     }
 
     const batchVal = document.getElementById('batchSize') ? document.getElementById('batchSize').value : "1";
@@ -5876,3 +6030,118 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     setTimeout(window.actualizarUxHerramientasDiT, 250);
 });
+
+// ==========================================================================
+// --- BLOQUE 3C: ANCLAJE DE FOTOGRAMA FINAL (FIRST-LAST FRAME EN [VIDEO]) ---
+// ==========================================================================
+window.clearEndFrame = function() {
+    window.currentEndFrameBase64 = null;
+    window.currentEndFrameName = '';
+    if (typeof window.renderizarSlotFotogramaFinal === 'function') {
+        window.renderizarSlotFotogramaFinal();
+    }
+};
+
+window.procesarArchivoFotogramaFinal = function(file) {
+    if (!file || !file.type || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+            const MAX_DIM = 1536;
+            let w = img.width, h = img.height;
+            if (w > MAX_DIM || h > MAX_DIM) {
+                if (w >= h) { h = Math.round(h * (MAX_DIM / w)); w = MAX_DIM; }
+                else { w = Math.round(w * (MAX_DIM / h)); h = MAX_DIM; }
+            }
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            window.currentEndFrameBase64 = c.toDataURL('image/png');
+            window.currentEndFrameName = file.name || 'end_frame.png';
+            window.renderizarSlotFotogramaFinal();
+        };
+        img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+};
+
+window.renderizarSlotFotogramaFinal = function() {
+    const mainBadge = document.getElementById('mainImgBadge');
+    const existing = document.getElementById('endFrameSlot');
+    if (existing) existing.remove();
+    if (!mainBadge) return;
+    if ((document.getElementById('selector')?.value || '') !== '[VIDEO]') return;
+
+    const _l = (k, fb) => (typeof GartyLang !== 'undefined' && GartyLang[k]) ? GartyLang[k] : fb;
+    const titleTxt = _l('vid_flf_title', 'Fotograma Final (opcional)');
+    const hintTxt  = _l('vid_flf_hint', 'Ancla el destino del plano o cierra un bucle (MiniMax H3, Wan, LTX).');
+    const pickTxt  = _l('vid_flf_btn_pick', 'Elegir imagen final');
+    const dropTxt  = _l('vid_flf_drop_hint', 'o arrastra aquí');
+    const loadTxt  = _l('vid_flf_loaded', 'Fotograma final');
+    const clrTxt   = _l('vid_flf_clear', 'Quitar fotograma final');
+
+    const selMod = document.getElementById('modelSelector');
+    const modTxt = (selMod && selMod.selectedIndex >= 0 ? (selMod.options[selMod.selectedIndex].text + ' ' + selMod.value) : '').toLowerCase();
+    const esHunyuan = modTxt.includes('hunyuan');
+    const warnHunyuan = (esHunyuan && window.currentEndFrameBase64)
+        ? `<div class="text-warning mt-1" style="font-size:0.74rem;"><i class="bi bi-info-circle me-1"></i>${_l('vid_flf_hunyuan_note', 'Nota: Hunyuan 1.5 no soporta fotograma final nativo; solo se usará el inicial.')}</div>`
+        : '';
+
+    let innerHtml = '';
+    if (window.currentEndFrameBase64) {
+        innerHtml = `
+            <div class="d-flex align-items-center gap-2">
+                <img src="${window.currentEndFrameBase64}" class="rounded border border-info" style="height:44px; width:44px; object-fit:cover;">
+                <div class="flex-grow-1 text-truncate">
+                    <div class="small fw-bold text-info text-truncate"><i class="bi bi-skip-end-circle-fill me-1"></i>${loadTxt}: ${window.currentEndFrameName}</div>
+                    <div class="text-secondary text-truncate" style="font-size:0.73rem;">${hintTxt}</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="document.getElementById('endFrameFileInput')?.click()" title="${pickTxt}">
+                    <i class="bi bi-arrow-repeat"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="clearEndFrame()" title="${clrTxt}">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+            ${warnHunyuan}`;
+    } else {
+        innerHtml = `
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div class="small">
+                    <span class="text-info fw-bold"><i class="bi bi-skip-end-btn me-1"></i>${titleTxt}</span>
+                    <span class="text-secondary ms-1 d-none d-sm-inline" style="font-size:0.75rem;">— ${hintTxt}</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="text-secondary small d-none d-md-inline" style="font-size:0.74rem;">${dropTxt}</span>
+                    <button type="button" class="btn btn-sm btn-outline-info py-0 px-2 fw-bold" onclick="document.getElementById('endFrameFileInput')?.click()">
+                        <i class="bi bi-upload me-1"></i>${pickTxt}
+                    </button>
+                </div>
+            </div>`;
+    }
+
+    mainBadge.insertAdjacentHTML('afterend', `
+        <div id="endFrameSlot" class="p-2 mb-2 rounded border border-info bg-dark bg-opacity-75 shadow-sm" style="border-style: dashed !important; border-color: rgba(13,202,240,0.45) !important;">
+            <input type="file" id="endFrameFileInput" accept="image/*" class="d-none">
+            ${innerHtml}
+        </div>
+    `);
+
+    const slot = document.getElementById('endFrameSlot');
+    const fileIn = document.getElementById('endFrameFileInput');
+    if (fileIn) {
+        fileIn.onchange = (e) => {
+            if (e.target.files && e.target.files[0]) window.procesarArchivoFotogramaFinal(e.target.files[0]);
+        };
+    }
+    if (slot) {
+        slot.ondragover = (e) => { e.preventDefault(); slot.classList.add('bg-info', 'bg-opacity-25'); };
+        slot.ondragleave = () => { slot.classList.remove('bg-info', 'bg-opacity-25'); };
+        slot.ondrop = (e) => {
+            e.preventDefault();
+            slot.classList.remove('bg-info', 'bg-opacity-25');
+            if (e.dataTransfer?.files?.[0]) window.procesarArchivoFotogramaFinal(e.dataTransfer.files[0]);
+        };
+    }
+};

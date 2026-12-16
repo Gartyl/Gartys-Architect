@@ -28,11 +28,12 @@ Welcome to the official repository for **Garty's Architect**, your local desktop
 * 💬 **Unified Multimodal Super-Chat & RAG:** Control ComfyUI and Ollama from a single responsive dark-mode interface. Analyze PDFs/DOCX, perform high-precision OCR on images, query real-time internet data via the built-in **Sniper RAG Engine** (Wikipedia API + DuckDuckGo Lite), customize Chat Personalities, and trigger GPU renders directly using slash commands (`/img`, `/gpu`). Say goodbye to spaghetti nodes!
 * 🎨 **Full Modern Image Studio:** Orchestrate classic checkpoints (**SD 1.5, SDXL**) and modern DiT/Unbundled architectures (**Flux, Flux 2/3 Klein, Chroma, Z-Image, Anima, SD 3.5, Krea-2, Qwen-Image/Edit, Hunyuan Image, HiDream, MiniMax H3 Image, Fibo 2.0**) with universal Flow Shift, Personal Presets, **ControlNet Studio**, **ADetailer**, **Inpainting/Outpainting Canvas**, **Classic Tiled Upscaling**, and **Multi-Reference Tray** (up to 9 images depending on engine).
 * 🤖 **The Auto-Architect (1-Click Semantic Routing):** Not sure which checkpoint, resolution, or CFG to use? Type your idea in plain language and hit the Magic Wand. Your local LLM reads the semantic tags of your installed models, selects the best engine, adjusts the aspect ratio, writes the technical prompt, and fires the GPU automatically.
-* 🎬 **Next-Gen Cinematic Video Studio:** Native orchestration for **Wan 2.1/2.2, LTX-Video, Hunyuan Video, and MiniMax H3** — including automatic `.safetensors` / `.gguf` switching, dynamic LoRA bypassing, Video Merging, Video Seeds & Styles, and Multi-Tray reference injection.
+* 🎬 **Cinematic Video Studio (T2V, I2V, V2V & Storyboard):** Native orchestration for **Wan 2.1/2.2, LTX 2.3/2.5, Hunyuan Video 1.5, and MiniMax H3** (including **RefMods** support and automatic `.safetensors` / `.gguf` switching). Features a **Multi-Clip Storyboard with an AI Screenwriter (Ollama)**, **First-Last Frame anchoring**, true motion-inertia continuity with automatic overlap trimming, **range-based V2V editing (Start/End) with Denoise, IC-LoRA, and FFmpeg reinsertion**, plus fast merge post-processing (**RIFE/FFmpeg** interpolation, speed control, and audio balancing).
+* 🎭 **Unified Character Profiles (*Cast*) & Keyboard Culling:** Build persistent SQLite character sheets combining avatar, prompt trigger, **ReActor** face model, up to 6 Multi-Reference Tray images, **multi-architecture LoRAs & RefMods**, and cloned voice—loading an entire character in 1 click across image, video, and voice workflows. Clean up large batches effortlessly with full-screen **Keyboard Culling Mode** (`←` / `→`, `F` favorite, `Del` delete).
 * 🔊 **Full Audio, Voice Cloning & Foley Studio:** Clone voices with **MiniMax H3 (20B)** (ultra-fast audio-only decoding + automatic FFmpeg silence trimming), **OmniVoice** (Dual-Mode: Zero-Shot Voice Design + Reference Cloning), **IndexTTS-2**, and **F5-TTS** with a Saved Voices manager. Generate video-synced sound effects with **HunyuanVideo-Foley**, music with **Stable Audio**, acoustic prompts with the **AI Music Maestro**, and lip-sync with **Wav2Lip**.
-* 🧰 **Restoration, Post-Processing & Power Tools:** Built-in pipelines for **SeedVR2** (image & video restoration), **AuraSR**, **LaMa Object Remover**, **ReActor (FaceSwap)**, **IP-Adapter / Flux Redux**, **IC-Light**, **DDColor**, and **Rembg**, alongside **Batch Folder** processing, **Infinite Loop (∞)**, **XY Lab**, **Benchmarks**, **Surprise Dice**, and the integrated **Civitai Downloader**.
+* 🧰 **Restoration, Post-Processing & Power Tools:** Built-in pipelines for **SeedVR2** (image & video restoration), **AuraSR**, **LaMa Object Remover**, **ReActor (FaceSwap)**, **IP-Adapter / Flux Redux**, **IC-Light**, **DDColor**, and **Rembg** (image & video), alongside **Batch Folder** processing, **Infinite Loop (∞)**, **XY Lab**, **Benchmarks**, **Surprise Dice**, and the integrated **Civitai Downloader**.
 * 🧠 **Semantic Vector History & YAML Wildcards:** Every prompt and chat response is automatically indexed using local embeddings (`nomic-embed-text`), letting you search your history by *meaning and concept*, not just keywords. Supports inline `{a|b|c}` dynamic syntax and `.yaml` wildcard trees.
-* 🔋 **Real-Time Hardware Monitor & Smart VRAM Arbitrator:** Monitor GPU/VRAM/RAM live and configure per-model `keep_alive` policies so Ollama instantly flushes VRAM (`0s`) before ComfyUI starts heavy rendering. Includes an OTA GitHub Auto-Updater that protects user files and safe physical deletion (sending obsolete ComfyUI models to the **Windows Recycle Bin**).
+* 🔋 **Hardware Monitor, Granular Queue & Smart VRAM Arbitrator:** Monitor GPU/VRAM/RAM live, inspect and cancel individual pending ComfyUI tickets without aborting the active render, and **flush ComfyUI + Ollama VRAM in 1 click** (alongside per-model `keep_alive` policies). Includes an OTA GitHub Auto-Updater that protects user files and safe physical deletion (sending obsolete ComfyUI models to the **Windows Recycle Bin**).
 * 🌍 **Multilingual & 100% Private:** Native support for **English, Spanish, and Catalan** (with a live in-app translation editor). Your data, your hardware, your rules.
 
 ---
@@ -71,7 +72,7 @@ Getting started takes less than a minute — **no manual config file editing req
 
 Garty's Architect is **100% model-agnostic** — register any model you already have in the Admin Panel. If you are starting from scratch, these baseline roles cover every workflow:
 
-1. **`sys_llm` (Prompt Engineer & Auto-Architect):** `llama3.1:8b` *(or `gemma3:12b` / `deepseek-r1:14b`)*
+1. **`sys_llm` (Prompt Engineer, Storyboard Writer & Auto-Architect):** `llama3.1:8b` *(or `gemma3:12b` / `deepseek-r1:14b`)*
 2. **`sys_vision` (Optical Analyst):** `granite3.2-vision` *(extracts structural tags for ControlNet/IP-Adapter)*
 3. **Multimodal Chat Model:** `qwen2.5-vl:7b` *(or `gemma3:27b` — chat, coding & high-accuracy OCR)*
 4. **`sys_embed` (Semantic Vector Search):** `nomic-embed-text:latest` *(274 MB — indexes history by concept)*
@@ -93,13 +94,13 @@ ollama pull nomic-embed-text:latest
 Standard image generation (**SD 1.5, SDXL, Flux, and native ComfyUI DiT architectures**) works immediately with a vanilla ComfyUI installation — no extra nodes required to get your first renders running.
 
 ### Optional Custom Nodes (install only the modules you want)
-Install via **ComfyUI Manager** as needed (plus **FFmpeg** on your system `PATH` for video merging and voice sample trimming):
+Install via **ComfyUI Manager** as needed (plus **FFmpeg** on your system `PATH` for video merging, V2V reinsertion, interpolation, and voice sample trimming):
 
 * **Quantized Models (.gguf):** `ComfyUI-GGUF`
 * **Structure, Repair & Upscaling:** `ComfyUI-Advanced-ControlNet`, `comfyui_controlnet_aux`, `ComfyUI-Impact-Pack` *(ADetailer / Inpaint)*, `ComfyUI_UltimateSDUpscale`
 * **Advanced Image Editing:** `ComfyUI-Flux2KontextConditioner`, `ComfyUI-Qwen-Image-Edit`
-* **Post-Processing & Style:** `ComfyUI-ReActor` *(FaceSwap)*, `ComfyUI_IPAdapter_plus`, `ComfyUI-Rembg`, `ComfyUI-IC-Light`, `ComfyUI-DDColor`, plus SeedVR2 / AuraSR / LaMa nodes if used
-* **Video Packaging:** `ComfyUI-VideoHelperSuite` *(Required for MP4/Audio merging)*
+* **Post-Processing & Style:** `ComfyUI-ReActor` *(FaceSwap)*, `ComfyUI_IPAdapter_plus`, `ComfyUI-RemoveBackground_SET` / `was-node-suite-comfyui` *(Rembg)*, `ComfyUI-IC-Light`, `ComfyUI-DDColor`, plus SeedVR2 / AuraSR / LaMa nodes if used
+* **Video Packaging & Interpolation:** `ComfyUI-VideoHelperSuite` *(Required for MP4/Audio merging)*, `ComfyUI-Frame-Interpolation` *(Optional RIFE)*
 * **Voice Cloning, Foley & Lip-Sync:** `ComfyUI-MiniMax-H3`, `ComfyUI-OmniVoice`, `ComfyUI-IndexTTS`, `ComfyUI-F5-TTS`, `ComfyUI-HunyuanVideo-Foley`, `ComfyUI-Wav2Lip`
 
 ---

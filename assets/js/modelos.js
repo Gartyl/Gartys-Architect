@@ -1446,45 +1446,31 @@ window.filtrarPromptsAvanzado = function() {
 async function vaciarVramComfy() {
     window.lastComfyLoadedModel = null;
 
-    // 👇 Si hay modelos de Ollama activos en el monitor, los descargamos RESPETANDO la categoría SYS_EMBED
-    if (window.lastSysStats && window.lastSysStats.ollama && window.lastSysStats.ollama.models) {
-        const embedModels = (window.modelosDBSistema || [])
-            .filter(m => m.motor === 'ollama' && m.categoria && m.categoria.toLowerCase() === 'sys_embed')
-            .map(m => m.nombre_archivo.toLowerCase().trim());
-
-        window.lastSysStats.ollama.models.forEach(mod => {
-            const nomActivo = (mod.name || '').toLowerCase().trim();
-            const nomSinTag = nomActivo.split(':')[0];
-            const esEmbed = embedModels.some(em => em === nomActivo || em.split(':')[0] === nomSinTag);
-            if (esEmbed) return; // No expulsamos a SYS_EMBED
-
-            let fdOllama = new FormData();
-            fdOllama.append('action', 'liberar_modelo_ollama');
-            fdOllama.append('modelo', mod.name);
-            fetch('procesar.php', { method: 'POST', body: fdOllama }).catch(() => {});
-        });
-    }
-	
     let fd = new FormData();
     fd.append('action', 'liberar_vram');
-    
+
     try {
         let res = await fetch('procesar.php', { method: 'POST', body: fd });
         let data = await res.json();
-        
+
         if (data.success) {
             SwalDark.fire({
-                toast: true, 
-                position: 'top-end', 
-                icon: 'success', 
-                title: '🧹 ' + (GartyLang.swal_vram_freed_title || 'VRAM Liberada'), 
-                showConfirmButton: false, 
+                toast: true,
+                position: 'top-end',
+                icon: 'success',
+                title: '🧹 ' + (GartyLang.swal_vram_freed_title || 'VRAM Liberada'),
+                showConfirmButton: false,
                 timer: 2000
             });
+            setTimeout(() => {
+                if (document.getElementById('monitorSistemaOffcanvas')?.classList.contains('show')) {
+                    actualizarDatosMonitor();
+                }
+            }, 600);
         } else {
             SwalDark.fire({
-                icon: 'error', 
-                title: GartyLang.swal_err_title || 'Error', 
+                icon: 'error',
+                title: GartyLang.swal_err_title || 'Error',
                 text: data.error
             });
         }
@@ -1533,6 +1519,144 @@ window.liberarModeloOllama = async function(modelName) {
         setTimeout(actualizarDatosMonitor, 500); 
     } catch(e) {
         console.error("Error liberando Ollama:", e);
+    }
+};
+
+window.lastComfyPendingIds = [];
+
+function _mLang(key, fallback = '') {
+    if (typeof window.MonitorLang !== 'undefined' && window.MonitorLang[key]) return window.MonitorLang[key];
+    if (typeof GartyLang !== 'undefined' && GartyLang[key]) return GartyLang[key];
+    return fallback;
+}
+
+function _escMon(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function _extraerResumenTicketComfy(queueItem) {
+    const promptId = (Array.isArray(queueItem) && typeof queueItem[1] === 'string') ? queueItem[1] : '';
+    const promptDef = (Array.isArray(queueItem) && queueItem[2] && typeof queueItem[2] === 'object')
+        ? queueItem[2]
+        : (Array.isArray(queueItem) ? queueItem.find(el => el && typeof el === 'object' && !Array.isArray(el)) : null);
+
+    let modelName = '';
+    let promptText = '';
+
+    if (promptDef) {
+        for (const nodeId in promptDef) {
+            const node = promptDef[nodeId];
+            if (!node || !node.class_type) continue;
+            const inp = node.inputs || {};
+            const ct = node.class_type;
+
+            if (!modelName) {
+                if ((ct === "CheckpointLoaderSimple" || ct === "CheckpointLoader" || ct === "LTXVLoader") && inp.ckpt_name) {
+                    modelName = String(inp.ckpt_name).split(/[\\/]/).pop();
+                } else if ((ct === "UNETLoader" || ct === "UnetLoaderGGUF") && inp.unet_name) {
+                    modelName = String(inp.unet_name).split(/[\\/]/).pop();
+                } else if (ct === "DownloadAndLoadCogVideoModel" && inp.model) {
+                    modelName = String(inp.model).split(/[\\/]/).pop();
+                } else if (ct === "HunyuanVideoFoley") {
+                    modelName = "Hunyuan Video Foley";
+                } else if (ct === "OmniVoiceEngineNode") {
+                    modelName = "OmniVoice TTS";
+                } else if (ct === "IndexTTSEngineNode") {
+                    modelName = "IndexTTS-2";
+                } else if (ct === "F5TTSAudioInputs") {
+                    modelName = "F5-TTS";
+                }
+            }
+
+            if (!promptText && (ct === "CLIPTextEncode" || ct.includes("TextEncode") || ct.includes("Prompt"))) {
+                const rawTxt = typeof inp.text === 'string' ? inp.text : (typeof inp.prompt === 'string' ? inp.prompt : '');
+                const trimmed = rawTxt.trim();
+                if (trimmed.length > 4 && !/^low quality|worst quality|blurry/i.test(trimmed)) {
+                    promptText = trimmed;
+                }
+            }
+        }
+    }
+
+    return { promptId, modelName, promptText };
+}
+
+window.cancelarTicketCola = async function(promptId) {
+    if (!promptId) return;
+    try {
+        const fd = new FormData();
+        fd.append('action', 'gestionar_cola_comfy');
+        fd.append('subaction', 'delete_item');
+        fd.append('prompt_id', promptId);
+
+        const res = await fetch('procesar.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        if (typeof window.eliminarTicketPendiente === 'function') {
+            window.eliminarTicketPendiente(promptId);
+        }
+
+        SwalDark.fire({
+            toast: true, position: 'top-end', icon: 'success',
+            title: _mLang('mon_toast_ticket_del', 'Ticket retirado de la cola'),
+            showConfirmButton: false, timer: 1800
+        });
+        setTimeout(actualizarDatosMonitor, 350);
+    } catch (e) {
+        SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title || 'Error', text: e.message });
+    }
+};
+
+window.vaciarColaPendiente = async function() {
+    try {
+        const idsSnapshot = [...window.lastComfyPendingIds];
+        const fd = new FormData();
+        fd.append('action', 'gestionar_cola_comfy');
+        fd.append('subaction', 'clear_pending');
+
+        const res = await fetch('procesar.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        if (typeof window.eliminarTicketPendiente === 'function') {
+            idsSnapshot.forEach(pid => window.eliminarTicketPendiente(pid));
+        }
+
+        SwalDark.fire({
+            toast: true, position: 'top-end', icon: 'success',
+            title: _mLang('mon_toast_pend_cleared', 'Cola de espera vaciada'),
+            showConfirmButton: false, timer: 2000
+        });
+        setTimeout(actualizarDatosMonitor, 350);
+    } catch (e) {
+        SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title || 'Error', text: e.message });
+    }
+};
+
+window.interrumpirRenderActual = async function() {
+    try {
+        const fd = new FormData();
+        fd.append('action', 'gestionar_cola_comfy');
+        fd.append('subaction', 'interrupt_running');
+
+        const res = await fetch('procesar.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        SwalDark.fire({
+            toast: true, position: 'top-end', icon: 'warning',
+            title: _mLang('mon_toast_interrupted', 'Render actual interrumpido'),
+            showConfirmButton: false, timer: 2000
+        });
+        setTimeout(actualizarDatosMonitor, 400);
+    } catch (e) {
+        SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title || 'Error', text: e.message });
     }
 };
 
@@ -1677,66 +1801,88 @@ async function actualizarDatosMonitor() {
             ollamaBox.innerHTML = `<div class="text-center text-info" style="opacity: 0.7;">${lblNoLlm}</div>`;
         }
 
-        // --- 3. RENDERIZAR COMFYUI QUEUE ---
+        // --- 3. RENDERIZAR COMFYUI QUEUE (CONTROL GRANULAR) ---
         const lblOffline = (typeof GartyLang !== 'undefined' && GartyLang.mon_offline) ? GartyLang.mon_offline : 'Desconectado';
         const comfyBox = document.getElementById('monComfyData');
         if (data.comfy_queue) {
-            const running = data.comfy_queue.queue_running ? data.comfy_queue.queue_running.length : 0;
-            const pending = data.comfy_queue.queue_pending ? data.comfy_queue.queue_pending.length : 0;
-            
-            let statusBadge = running > 0 
+            const runningList = Array.isArray(data.comfy_queue.queue_running) ? data.comfy_queue.queue_running : [];
+            const pendingList = Array.isArray(data.comfy_queue.queue_pending) ? data.comfy_queue.queue_pending : [];
+            const running = runningList.length;
+            const pending = pendingList.length;
+
+            const statusBadge = running > 0
                 ? `<span class="badge bg-primary text-white"><span class="spinner-grow spinner-grow-sm me-1"></span> ${lblRendering}</span>`
                 : `<span class="badge" style="background-color: rgba(255,255,255,0.1); color: #ccc;"><i class="bi bi-moon-fill"></i> ${lblIdle}</span>`;
 
-            let loadedModels = [];
-            if (running > 0 && data.comfy_queue.queue_running[0]) {
-                // Buscamos el diccionario de nodos en la tupla de queue_running (suele ser el índice 2)
-                const queueItem = data.comfy_queue.queue_running[0];
-                const promptDef = (queueItem[2] && typeof queueItem[2] === 'object') ? queueItem[2] : queueItem.find(el => el && typeof el === 'object' && !Array.isArray(el));
-                
-                if (promptDef) {
-                    for (let nodeId in promptDef) {
-                        let node = promptDef[nodeId];
-                        if (!node || !node.class_type) continue;
-                        let inp = node.inputs || {};
-
-                        if ((node.class_type === "CheckpointLoaderSimple" || node.class_type === "CheckpointLoader") && inp.ckpt_name) {
-                            loadedModels.push(String(inp.ckpt_name).split(/[\\/]/).pop());
-                        } else if ((node.class_type === "UNETLoader" || node.class_type === "UnetLoaderGGUF") && inp.unet_name) {
-                            loadedModels.push(String(inp.unet_name).split(/[\\/]/).pop());
-                        } else if (node.class_type === "DownloadAndLoadCogVideoModel" && inp.model) {
-                            loadedModels.push(String(inp.model).split(/[\\/]/).pop());
-                        } else if (node.class_type === "HunyuanVideoFoley") {
-                            loadedModels.push("Hunyuan Video Foley");
-                        } else if (node.class_type === "OmniVoiceEngineNode") {
-                            loadedModels.push("OmniVoice TTS");
-                        } else if (node.class_type === "IndexTTSEngineNode") {
-                            loadedModels.push("IndexTTS-2");
-                        } else if (node.class_type === "F5TTSAudioInputs") {
-                            loadedModels.push("F5-TTS");
-                        }
-                    }
-                }
-                if (loadedModels.length > 0) {
-                    window.lastComfyLoadedModel = loadedModels[0];
-                }
+            const activeInfo = running > 0 ? _extraerResumenTicketComfy(runningList[0]) : null;
+            if (activeInfo && activeInfo.modelName) {
+                window.lastComfyLoadedModel = activeInfo.modelName;
             }
 
-            // Si ComfyUI ya terminó de renderizar pero la VRAM sigue ocupada (> 4 GB), mostramos el último modelo que quedó cargado en memoria
             const gpuDev = (activeComfySys && activeComfySys.devices && activeComfySys.devices[0]) ? activeComfySys.devices[0] : null;
             const vramUsedNum = gpuDev ? ((gpuDev.vram_total - gpuDev.vram_free) / 1024 / 1024 / 1024) : 0;
             if (running === 0 && vramUsedNum < 3.5) {
                 window.lastComfyLoadedModel = null;
             }
 
-            const modelToDisplay = loadedModels.length > 0 ? loadedModels[0] : (window.lastComfyLoadedModel || '');
+            const modelToDisplay = (activeInfo && activeInfo.modelName) ? activeInfo.modelName : (window.lastComfyLoadedModel || '');
             let currentModelTask = '';
-            if (modelToDisplay) {
-                const lblMod = running > 0 ? 'Modelo:' : 'En VRAM:';
+            if (running > 0) {
+                const shortId = activeInfo?.promptId ? activeInfo.promptId.slice(0, 8) : '';
+                const snippet = activeInfo?.promptText
+                    ? `<div class="text-secondary text-truncate mt-1" style="font-size: 0.72rem;" title="${_escMon(activeInfo.promptText)}">${_escMon(activeInfo.promptText)}</div>`
+                    : '';
+                currentModelTask = `
+                <div class="mt-2 pt-2 border-top border-secondary text-light" style="border-color: rgba(255,255,255,0.1) !important;">
+                    <div class="d-flex justify-content-between align-items-center gap-1">
+                        <span class="small text-secondary text-nowrap"><i class="bi bi-box-seam"></i> ${_escMon(_mLang('mon_lbl_model_active', 'Modelo:'))}</span>
+                        <span class="small text-info text-truncate fw-bold flex-grow-1 text-end" title="${_escMon(modelToDisplay || shortId)}">${_escMon(modelToDisplay || ('#' + shortId))}</span>
+                        <button type="button" class="btn btn-sm btn-outline-warning py-0 px-1 border-0 shadow-none ms-1" onclick="interrumpirRenderActual()" title="${_escMon(_mLang('mon_btn_stop_current', 'Detener render actual'))}">
+                            <i class="bi bi-stop-circle-fill"></i>
+                        </button>
+                    </div>
+                    ${snippet}
+                </div>`;
+            } else if (modelToDisplay) {
                 currentModelTask = `
                 <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top border-secondary text-light" style="border-color: rgba(255,255,255,0.1) !important;">
-                    <span class="small text-secondary"><i class="bi bi-box-seam"></i> ${lblMod}</span>
-                    <span class="small text-info text-truncate ms-2 fw-bold" style="max-width: 65%;" title="${modelToDisplay}">${modelToDisplay}</span>
+                    <span class="small text-secondary"><i class="bi bi-box-seam"></i> ${_escMon(_mLang('mon_lbl_model_vram', 'En VRAM:'))}</span>
+                    <span class="small text-info text-truncate ms-2 fw-bold" style="max-width: 65%;" title="${_escMon(modelToDisplay)}">${_escMon(modelToDisplay)}</span>
+                </div>`;
+            }
+
+            // Lista granular de tickets en espera
+            window.lastComfyPendingIds = [];
+            let pendingHtml = '';
+            if (pending > 0) {
+                const filas = pendingList.map((qItem, idx) => {
+                    const info = _extraerResumenTicketComfy(qItem);
+                    if (info.promptId) window.lastComfyPendingIds.push(info.promptId);
+                    const safePid = info.promptId.replace(/[^a-zA-Z0-9_-]/g, '');
+                    const labelMain = info.modelName || ('#' + (info.promptId ? info.promptId.slice(0, 8) : (idx + 1)));
+                    const titleAttr = info.promptText ? `${labelMain} — ${info.promptText}` : labelMain;
+                    return `
+                    <div class="d-flex justify-content-between align-items-center gap-2 py-1 border-top border-secondary" style="border-color: rgba(255,255,255,0.08) !important;">
+                        <span class="badge bg-dark border border-secondary text-secondary" style="font-size: 0.68rem;">#${idx + 1}</span>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="small text-light text-truncate" title="${_escMon(titleAttr)}">${_escMon(labelMain)}</div>
+                            ${info.promptText ? `<div class="text-secondary text-truncate" style="font-size: 0.7rem;">${_escMon(info.promptText)}</div>` : ''}
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 border-0 shadow-none" onclick="cancelarTicketCola('${safePid}')" title="${_escMon(_mLang('mon_btn_del_ticket', 'Quitar de la cola'))}">
+                            <i class="bi bi-x-circle-fill"></i>
+                        </button>
+                    </div>`;
+                }).join('');
+
+                pendingHtml = `
+                <div class="mt-2 pt-2 border-top border-primary" style="border-color: rgba(13,110,253,0.3) !important;">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-warning fw-bold"><i class="bi bi-list-ol me-1"></i>${_escMon(_mLang('mon_pending_list_tit', 'En espera'))} (${pending})</span>
+                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" style="font-size: 0.72rem;" onclick="vaciarColaPendiente()" title="${_escMon(_mLang('mon_btn_clear_pend_tit', 'Vaciar espera'))}">
+                            <i class="bi bi-trash3 me-1"></i>${_escMon(_mLang('mon_btn_clear_pending', 'Vaciar espera'))}
+                        </button>
+                    </div>
+                    <div style="max-height: 180px; overflow-y: auto;">${filas}</div>
                 </div>`;
             }
 
@@ -1745,12 +1891,14 @@ async function actualizarDatosMonitor() {
                     <span>${lblState}</span> ${statusBadge}
                 </div>
                 <div class="d-flex justify-content-between align-items-center text-light">
-                    <span>${lblQueue}</span> <span class="fw-bold text-white fs-6">${pending}</span>
+                    <span>${lblQueue}</span> <span class="badge bg-dark border border-primary text-primary">${running + pending}</span>
                 </div>
                 ${currentModelTask}
+                ${pendingHtml}
             `;
         } else {
-            comfyBox.innerHTML = `<div class="text-center text-primary" style="opacity: 0.7;">${lblOffline}</div>`;
+            window.lastComfyPendingIds = [];
+            comfyBox.innerHTML = `<div class="text-center text-danger"><i class="bi bi-plug-fill"></i> ${lblOffline}</div>`;
         }
 
     } catch (e) {

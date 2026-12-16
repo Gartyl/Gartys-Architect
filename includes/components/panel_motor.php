@@ -254,6 +254,25 @@
                             </div>
                         </div>
                     </div>
+					
+					<!-- STORYBOARD MULTI-TRAMO -->
+                    <div class="col-12 mt-2 pt-2 border-top border-secondary" style="border-color: rgba(255,255,255,0.1) !important;" id="videoStoryboardBar">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div class="form-check form-switch m-0">
+                                <input class="form-check-input border-warning" style="cursor: pointer;" type="checkbox" id="storyboardActiveToggle" onchange="if(typeof toggleStoryboardActivo === 'function') toggleStoryboardActivo(this.checked)">
+                                <label class="form-check-label small text-warning fw-bold" for="storyboardActiveToggle" style="cursor: pointer;">
+                                    <i class="bi bi-film me-1"></i><?= __('vid_sb_toggle') ?? 'Modo Storyboard (Escenas encadenadas)' ?>
+                                </label>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span id="storyboardSummaryBadge" class="badge bg-dark border border-warning text-warning d-none" style="font-size: 0.75rem;">0 escenas</span>
+                                <button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 fw-bold" id="btnOpenStoryboard" onclick="if(typeof abrirModalStoryboard === 'function') abrirModalStoryboard()">
+                                    <i class="bi bi-collection-play me-1"></i><?= __('vid_sb_btn_edit') ?? 'Editar Storyboard' ?>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+					
                 </div>
             </div>
         </div>
@@ -298,6 +317,20 @@
 </div>
 
 <script>
+window.MonitorLang = {
+    mon_lbl_model_active: <?= json_encode(__('mon_lbl_model_active')) ?>,
+    mon_lbl_model_vram: <?= json_encode(__('mon_lbl_model_vram')) ?>,
+    mon_btn_stop_current: <?= json_encode(__('mon_btn_stop_current')) ?>,
+    mon_pending_list_tit: <?= json_encode(__('mon_pending_list_tit')) ?>,
+    mon_btn_clear_pending: <?= json_encode(__('mon_btn_clear_pending')) ?>,
+    mon_btn_clear_pend_tit: <?= json_encode(__('mon_btn_clear_pend_tit')) ?>,
+    mon_btn_del_ticket: <?= json_encode(__('mon_btn_del_ticket')) ?>,
+    mon_toast_ticket_del: <?= json_encode(__('mon_toast_ticket_del')) ?>,
+    mon_toast_pend_cleared: <?= json_encode(__('mon_toast_pend_cleared')) ?>,
+    mon_toast_interrupted: <?= json_encode(__('mon_toast_interrupted')) ?>,
+    mon_err_queue_action: <?= json_encode(__('mon_err_queue_action')) ?>
+};
+
 document.addEventListener('DOMContentLoaded', () => {
     const monOffcanvas = document.getElementById('monitorSistemaOffcanvas');
     if (monOffcanvas) {

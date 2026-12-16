@@ -143,25 +143,44 @@ if ($action === 'get_single_image_data') {
 }
 
 if ($action === 'concatenar_videos') {
+    @set_time_limit(300);
     $videos_json = $_POST['videos_array'] ?? '[]';
-    $audio_data = $_POST['audio_data'] ?? null;
-    $tramos = json_decode($videos_json, true);
-    
-    if (empty($tramos) || count($tramos) < 2) { echo json_encode(['error' => __('err_ffmpeg_not_enough_clips')]); exit(); }
+    $audio_data  = $_POST['audio_data'] ?? null;
+    $tramos      = json_decode($videos_json, true);
+
+    $merge_post_ui   = (($_POST['merge_post_ui'] ?? '0') === '1');
+    $merge_fps_mode  = trim((string)($_POST['merge_fps_mode'] ?? 'native'));
+    $merge_fps_blend = (($_POST['merge_fps_blend'] ?? '1') === '1');
+    $merge_speed     = isset($_POST['merge_speed']) ? max(0.5, min(2.0, floatval($_POST['merge_speed']))) : 1.0;
+    $merge_orig_vol  = isset($_POST['merge_orig_vol']) ? max(0.0, min(2.0, floatval($_POST['merge_orig_vol']))) : 1.0;
+    $merge_extra_vol = isset($_POST['merge_extra_vol']) ? max(0.0, min(2.0, floatval($_POST['merge_extra_vol']))) : 1.0;
+
+    $has_extra_upload = (!empty($_FILES['extra_audio']['tmp_name']) && is_uploaded_file($_FILES['extra_audio']['tmp_name']));
+    $post_activo = ($merge_fps_mode !== 'native')
+                || (abs($merge_speed - 1.0) > 0.01)
+                || (abs($merge_orig_vol - 1.0) > 0.01)
+                || $has_extra_upload;
+
+    if (empty($tramos) || (count($tramos) < 2 && !$post_activo)) {
+        echo json_encode(['error' => __('err_ffmpeg_not_enough_clips')]);
+        exit();
+    }
 
     $tmp_dir = sys_get_temp_dir();
     $lista_txt_path = $tmp_dir . '/lista_concat_' . uniqid() . '.txt';
     $lista_content = "";
-    
+
     foreach ($tramos as $tramo) {
         $path = __DIR__ . '/../galeria/' . basename($tramo);
         if (file_exists($path)) { $lista_content .= "file '" . str_replace('\\', '/', $path) . "'\n"; }
     }
     file_put_contents($lista_txt_path, $lista_content);
 
-    $primer_video = __DIR__ . '/../galeria/' . basename($tramos[0]);
-    $lienzo_w = 1280; $lienzo_h = 720;
-    $fps_nativo = 0;
+    $primer_video   = __DIR__ . '/../galeria/' . basename($tramos[0]);
+    $lienzo_w       = 1280;
+    $lienzo_h       = 720;
+    $fps_nativo     = 0;
+    $orig_has_audio = false;
 
     if (file_exists($primer_video)) {
         $probe_cmd = "ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of default=noprint_wrappers=1 " . escapeshellarg($primer_video);
@@ -181,28 +200,112 @@ if ($action === 'concatenar_videos') {
                 }
             }
         }
+        $probe_aud = trim((string)exec("ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 " . escapeshellarg($primer_video)));
+        $orig_has_audio = (stripos($probe_aud, 'audio') !== false);
     }
+
+    if ($lienzo_w % 2 !== 0) $lienzo_w++;
+    if ($lienzo_h % 2 !== 0) $lienzo_h++;
 
     // Priorizamos los FPS nativos del primer clip (24 en MiniMax/LTX, 16 en Wan)
-    $video_fps = ($fps_nativo > 0) ? $fps_nativo : (isset($_POST['video_fps']) ? intval($_POST['video_fps']) : 16);
-    if ($video_fps <= 0) $video_fps = 16;
+    $base_fps = ($fps_nativo > 0) ? $fps_nativo : (isset($_POST['video_fps']) ? intval($_POST['video_fps']) : 16);
+    if ($base_fps <= 0) $base_fps = 16;
 
-    $nombre_final = 'byGarty_LTX_Epic_' . time() . '.mp4';
-    $ruta_final = __DIR__ . '/../galeria/' . $nombre_final;
-
-    $vf_scale = "scale={$lienzo_w}:{$lienzo_h}:force_original_aspect_ratio=decrease,pad={$lienzo_w}:{$lienzo_h}:(ow-iw)/2:(oh-ih)/2,fps={$video_fps}";
-
-    if (!empty($audio_data)) {
-        $tmp_audio = $tmp_dir . '/audio_concat_' . uniqid() . '.mp3';
-        file_put_contents($tmp_audio, base64_decode($audio_data));
-        $cmd = "ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($lista_txt_path) . " -i " . escapeshellarg($tmp_audio) . " -vf \"{$vf_scale}\" -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 -c:a aac -b:a 192k -movflags +faststart -map 0:v:0 -map 1:a:0 -shortest " . escapeshellarg($ruta_final) . " 2>&1";
+    if ($merge_fps_mode === 'double') {
+        $video_fps = min(60, $base_fps * 2);
+    } elseif (in_array($merge_fps_mode, ['24', '30', '60'], true)) {
+        $video_fps = intval($merge_fps_mode);
     } else {
-        $cmd = "ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($lista_txt_path) . " -vf \"{$vf_scale}\" -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 -c:a aac -b:a 192k -movflags +faststart " . escapeshellarg($ruta_final) . " 2>&1";
+        $video_fps = $base_fps;
     }
 
+    $nombre_final = 'byGarty_LTX_Epic_' . time() . '.mp4';
+    $ruta_final   = __DIR__ . '/../galeria/' . $nombre_final;
+
+    // Cadena de filtros de vídeo: lienzo + velocidad + FPS / blend
+    $vf_steps = [
+        "scale={$lienzo_w}:{$lienzo_h}:force_original_aspect_ratio=decrease",
+        "pad={$lienzo_w}:{$lienzo_h}:(ow-iw)/2:(oh-ih)/2",
+        "setsar=1"
+    ];
+
+    $speed_changed = (abs($merge_speed - 1.0) > 0.01);
+    if ($speed_changed) {
+        $pts_mult = rtrim(rtrim(number_format(1.0 / $merge_speed, 6, '.', ''), '0'), '.');
+        $vf_steps[] = "setpts={$pts_mult}*PTS";
+    }
+
+    if ($merge_fps_blend && ($video_fps > $base_fps || $merge_speed < 0.99)) {
+        $vf_steps[] = "framerate=fps={$video_fps}:interp_start=0:interp_end=255:scene=8.2";
+    } else {
+        $vf_steps[] = "fps={$video_fps}";
+    }
+    $vf_chain = implode(',', $vf_steps);
+
+    // Preparación de pista de audio externa (archivo subido en mesa de mezclas o base64 legado)
+    $tmp_audio = null;
+    if ($has_extra_upload) {
+        $ext_aud = strtolower(pathinfo($_FILES['extra_audio']['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext_aud, ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'], true)) $ext_aud = 'mp3';
+        $tmp_audio = $tmp_dir . '/audio_extra_' . uniqid() . '.' . $ext_aud;
+        @move_uploaded_file($_FILES['extra_audio']['tmp_name'], $tmp_audio);
+    } elseif (!empty($audio_data)) {
+        $tmp_audio = $tmp_dir . '/audio_concat_' . uniqid() . '.mp3';
+        file_put_contents($tmp_audio, base64_decode($audio_data));
+    }
+
+    if (!$merge_post_ui && !$post_activo) {
+        // Flujo rápido original (multi-tramo automático sin cambios de post-proceso)
+        if ($tmp_audio !== null) {
+            $cmd = "ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($lista_txt_path) . " -i " . escapeshellarg($tmp_audio)
+                 . " -vf \"{$vf_chain}\" -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 -c:a aac -b:a 192k -movflags +faststart -map 0:v:0 -map 1:a:0 -shortest "
+                 . escapeshellarg($ruta_final) . " 2>&1";
+        } else {
+            $cmd = "ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($lista_txt_path)
+                 . " -vf \"{$vf_chain}\" -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 -c:a aac -b:a 192k -movflags +faststart "
+                 . escapeshellarg($ruta_final) . " 2>&1";
+        }
+    } else {
+        // Flujo con post-procesado y mezcla de audio controlada
+        $use_orig_audio  = ($orig_has_audio && $merge_orig_vol > 0.005);
+        $use_extra_audio = ($tmp_audio !== null && is_file($tmp_audio) && $merge_extra_vol > 0.005);
+
+        $fc_parts  = ["[0:v]{$vf_chain}[vout]"];
+        $spd_str   = number_format($merge_speed, 2, '.', '');
+        $orig_vstr = number_format($merge_orig_vol, 2, '.', '');
+        $ext_vstr  = number_format($merge_extra_vol, 2, '.', '');
+        $atempo    = $speed_changed ? "atempo={$spd_str}," : "";
+
+        $inputs_cmd = "-f concat -safe 0 -i " . escapeshellarg($lista_txt_path);
+        if ($use_extra_audio) {
+            $inputs_cmd .= " -i " . escapeshellarg($tmp_audio);
+        }
+
+        if ($use_orig_audio && $use_extra_audio) {
+            $fc_parts[] = "[0:a]{$atempo}volume={$orig_vstr}[a0]";
+            $fc_parts[] = "[1:a]volume={$ext_vstr}[a1]";
+            $fc_parts[] = "[a0][a1]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]";
+            $map_audio  = '-map "[aout]" -c:a aac -b:a 192k';
+        } elseif ($use_extra_audio) {
+            $fc_parts[] = "[1:a]volume={$ext_vstr}[aout]";
+            $map_audio  = '-map "[aout]" -c:a aac -b:a 192k -shortest';
+        } elseif ($use_orig_audio) {
+            $fc_parts[] = "[0:a]{$atempo}volume={$orig_vstr}[aout]";
+            $map_audio  = '-map "[aout]" -c:a aac -b:a 192k';
+        } else {
+            $map_audio  = '-an';
+        }
+
+        $filter_complex = implode(';', $fc_parts);
+        $cmd = "ffmpeg -y {$inputs_cmd} -filter_complex " . escapeshellarg($filter_complex)
+             . " -map \"[vout]\" {$map_audio} -c:v libx265 -preset fast -crf 12 -pix_fmt yuv420p10le -tag:v hvc1 -movflags +faststart "
+             . escapeshellarg($ruta_final) . " 2>&1";
+    }
+
+    $output = [];
     exec($cmd, $output, $return_var);
     @unlink($lista_txt_path);
-    if (isset($tmp_audio)) @unlink($tmp_audio);
+    if ($tmp_audio !== null) @unlink($tmp_audio);
 
     if ($return_var === 0 && file_exists($ruta_final)) {
         $video_base64 = base64_encode(file_get_contents($ruta_final));

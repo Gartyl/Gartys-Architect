@@ -67,6 +67,117 @@ if ($action === 'amplificar_prompt') {
     exit();
 }
 
+if ($action === 'generar_storyboard') {
+    $idea = trim($_POST['idea'] ?? '');
+    $num_escenas = max(2, min(10, intval($_POST['num_escenas'] ?? 3)));
+    if ($idea === '') {
+        echo json_encode(['error' => __('err_no_idea_amplify') ?? 'Escribe una idea general para generar el storyboard.']);
+        exit();
+    }
+
+    $stmt_llm = $pdo->query("SELECT nombre_archivo FROM modelos_ia WHERE motor = 'ollama' AND LOWER(categoria) = 'sys_llm' AND activo = 1 LIMIT 1");
+    $modelo_sb = $stmt_llm ? $stmt_llm->fetchColumn() : '';
+    if (empty($modelo_sb)) {
+        $stmt_fb = $pdo->query("SELECT nombre_archivo FROM modelos_ia WHERE motor = 'ollama' AND activo = 1 LIMIT 1");
+        $modelo_sb = $stmt_fb ? $stmt_fb->fetchColumn() : '';
+    }
+    if (empty($modelo_sb)) {
+        echo json_encode(['error' => __('err_no_sys_llm_active') ?? 'No hay ningún modelo Ollama activo.']);
+        exit();
+    }
+
+    $ka_db = null;
+    try {
+        $stmt_ka = $pdo->prepare("SELECT keep_alive FROM modelos_ia WHERE nombre_archivo = ? LIMIT 1");
+        $stmt_ka->execute([$modelo_sb]);
+        $ka_db = $stmt_ka->fetchColumn();
+    } catch (Exception $e) {}
+    $keep_alive_val = (!empty($ka_db)) ? trim($ka_db) : 0;
+
+    $system_prompt = "You are an expert AI video director and storyboard writer for autoregressive video models (LTX, MiniMax H3, Wan, Hunyuan).
+Break the user's concept into EXACTLY {$num_escenas} sequential video shots that flow seamlessly into each other (each clip continues directly from the final frames of the previous clip).
+STRICT RULES:
+1. Keep visual consistency across EVERY scene (same subject appearance, clothing, lighting, color palette, and setting unless a clear transition happens).
+2. Each scene prompt MUST be written in rich, cinematic ENGLISH describing concrete action, camera movement, lighting, and atmosphere (2-3 concise sentences per scene).
+3. Return ONLY valid JSON with this exact structure and nothing else:
+{\"escenas\":[{\"titulo\":\"Short scene title\",\"prompt\":\"Detailed English video prompt...\"}]}
+4. No markdown fences, no commentary, no extra keys.";
+
+    $payload = [
+        "model" => $modelo_sb,
+        "messages" => [
+            ["role" => "system", "content" => $system_prompt],
+            ["role" => "user", "content" => "Create a {$num_escenas}-scene continuous video storyboard for this concept:\n\n" . $idea]
+        ],
+        "stream" => false,
+        "keep_alive" => $keep_alive_val,
+        "options" => ["temperature" => 0.7]
+    ];
+
+    $ch = curl_init("http://" . LLM_IP . ":" . LLM_PORT . "/api/chat");
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 180);
+    $respuesta = curl_exec($ch);
+
+    if (!$respuesta) {
+        echo json_encode(['error' => __('err_ollama_conn_failed') ?? 'No se pudo conectar con Ollama.']);
+        exit();
+    }
+
+    $json_res = json_decode($respuesta, true);
+    $raw = trim((string)($json_res['message']['content'] ?? ''));
+    // Limpieza de bloques <think> y fences Markdown
+    $raw = preg_replace('/<think>.*?<\/think>/is', '', $raw);
+    if (preg_match('/```(?:json)?\s*([\s\S]*?)\s*```/i', $raw, $m)) {
+        $raw = trim($m[1]);
+    }
+
+    $escenas = [];
+    $parsed = json_decode($raw, true);
+    if (!is_array($parsed) && preg_match('/(\{[\s\S]*\}|\[[\s\S]*\])/', $raw, $mObj)) {
+        $parsed = json_decode($mObj[1], true);
+    }
+
+    if (is_array($parsed)) {
+        $lista = isset($parsed['escenas']) && is_array($parsed['escenas']) ? $parsed['escenas']
+               : (isset($parsed['scenes']) && is_array($parsed['scenes']) ? $parsed['scenes']
+               : (array_is_list($parsed) ? $parsed : []));
+        foreach ($lista as $idx => $item) {
+            if (is_string($item) && trim($item) !== '') {
+                $escenas[] = ['titulo' => 'Escena ' . ($idx + 1), 'prompt' => trim($item)];
+            } elseif (is_array($item)) {
+                $p = trim((string)($item['prompt'] ?? $item['description'] ?? $item['text'] ?? ''));
+                if ($p !== '') {
+                    $t = trim((string)($item['titulo'] ?? $item['title'] ?? ('Escena ' . ($idx + 1))));
+                    $escenas[] = ['titulo' => $t, 'prompt' => $p];
+                }
+            }
+        }
+    }
+
+    // Fallback por líneas si el modelo ignoró el formato JSON
+    if (empty($escenas) && $raw !== '') {
+        $lineas = preg_split('/\r?\n+/', $raw);
+        foreach ($lineas as $ln) {
+            $ln = trim(preg_replace('/^(?:[-*]|\d+[\.\):]|Scene\s*\d+:?|Escena\s*\d+:?)\s*/i', '', trim($ln)));
+            if (mb_strlen($ln, 'UTF-8') > 15) {
+                $escenas[] = ['titulo' => 'Escena ' . (count($escenas) + 1), 'prompt' => $ln];
+            }
+        }
+    }
+
+    if (empty($escenas)) {
+        echo json_encode(['error' => __('err_llm_empty_response') ?? 'El LLM no devolvió escenas válidas.']);
+        exit();
+    }
+
+    echo json_encode(['status' => 'ok', 'escenas' => array_slice($escenas, 0, 10)]);
+    exit();
+}
+
 if ($action === 'traducir_rapido') {
     $texto = trim($_POST['texto'] ?? '');
     if (empty($texto)) { echo json_encode(['error' => __('err_empty_text')]); exit(); }

@@ -46,7 +46,7 @@
                     </div>
                     
                     <!-- NUEVO: MONITOR DE COLA GPU -->
-                    <div id="queueMonitor" class="d-none" title="Trabajos activos en la VRAM">
+                    <div id="queueMonitor" class="d-none" style="cursor: pointer;" onclick="if(typeof abrirMonitorSistema === 'function') abrirMonitorSistema();" title="<?= __('mon_queue_click_hint') ?>">
                         <span class="badge border border-warning text-warning py-2 px-3 shadow-sm" style="background-color: rgba(255, 193, 7, 0.1); font-size: 0.85rem;">
                             <span class="spinner-grow spinner-grow-sm me-2" role="status" style="width: 0.7rem; height: 0.7rem;"></span>
                             <?= __('tit_gpu_ocupada') ?> (<span id="queueCount">0</span>)
@@ -144,6 +144,8 @@
 <?php include 'includes/modals/modal_viewer.php'; ?>
 <?php include 'includes/modals/modal_wildcards.php'; ?>
 <?php include 'includes/modals/modal_embeddings.php'; ?>
+<?php include 'includes/modals/modal_cast.php'; ?>
+<?php include 'includes/modals/modal_storyboard.php'; ?>
 <?php include 'includes/modals/modal_gestmodel.php'; ?>
 <?php include 'includes/modals/modal_videomerge.php'; ?>
 <?php include 'includes/modals/modal_support.php'; ?>
@@ -204,10 +206,12 @@
 <script src="assets/js/prompts.js?v=<?php echo filemtime('assets/js/prompts.js'); ?>"></script>
 <script src="assets/js/modelos.js?v=<?php echo filemtime('assets/js/modelos.js'); ?>"></script>
 <script src="assets/js/video.js?v=<?php echo filemtime('assets/js/video.js'); ?>"></script>
+<script src="assets/js/storyboard.js?v=<?php echo filemtime('assets/js/storyboard.js'); ?>"></script>
 <script src="assets/js/herramientas.js?v=<?php echo filemtime('assets/js/herramientas.js'); ?>"></script>
 <script src="assets/js/audio.js?v=<?php echo filemtime('assets/js/audio.js'); ?>"></script>
 <script src="assets/js/presets_personales.js?v=<?php echo filemtime('assets/js/presets_personales.js'); ?>"></script> 
 <script src="assets/js/motor.js?v=<?php echo filemtime('assets/js/motor.js'); ?>"></script>
+<script src="assets/js/cast.js?v=<?php echo filemtime('assets/js/cast.js'); ?>"></script>
 
 </body>
 </html>

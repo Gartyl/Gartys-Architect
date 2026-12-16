@@ -100,9 +100,10 @@ try {
         case 'check_ticket':
         case 'check_queue':
 		case 'cancelar_tarea':
+		case 'gestionar_cola_comfy':
             require_once __DIR__ . '/modulos/api_radar.php';
             break;
-        case 'get_checkpoints':
+	    case 'get_checkpoints':
         case 'get_loras':
         case 'get_lora_trigger':
             require_once __DIR__ . '/modulos/api_nodos.php';
@@ -115,6 +116,13 @@ try {
 		case 'fusionar_caras_reactor':
             require_once __DIR__ . '/modulos/api_reactor.php';
             break;
+			
+		// --- FICHAS DE PERSONAJE (CAST) ---
+        case 'obtener_cast':
+        case 'guardar_cast':
+        case 'eliminar_cast':
+            require_once __DIR__ . '/modulos/api_cast.php';
+            break;	
 			
 		// --- NUEVO: AUDIO Y CLONACIÓN DE VOZ ---
         case 'generar_audio':
@@ -136,6 +144,7 @@ try {
             require_once __DIR__ . '/modulos/api_vision.php';
             break;
         case 'amplificar_prompt':
+		case 'generar_storyboard':
         case 'traducir_rapido':
         case 'generar_prompt_sorpresa':
         case 'get_wildcards':

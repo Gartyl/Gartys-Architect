@@ -2,7 +2,7 @@
 // ==============================================================================
 // --- MÓDULO RADAR: EL ÁNGEL DE LA GUARDIA Y ESTADO DE COLAS ---
 // ==============================================================================
-
+require_once __DIR__ . '/v2v_helpers.php';
 if (!function_exists('recortarSolapamientoVideoBinario')) {
     function recortarSolapamientoVideoBinario(string $mp4Binary, int $frames = 5, float $fps = 24.0): string {
         if ($frames <= 0 || strlen($mp4Binary) < 1000) {
@@ -256,6 +256,9 @@ if ($action === 'angel_guardia') {
                                 if ($trim_mm > 0) {
                                     $file_data = recortarSolapamientoVideoBinario($file_data, $trim_mm, 24.0);
                                 }
+								if (function_exists('reinsertarTramoV2VEnOriginal')) {
+									$file_data = reinsertarTramoV2VEnOriginal($file_data, intval($historial_id));
+								}
                                 $file_data = inyectarMetadatosCivitaiMP4($file_data, $historial_id, $pdo);
                             }
 
@@ -531,6 +534,9 @@ if ($action === 'check_ticket') {
                         if ($trim_mm > 0) {
                             $file_data = recortarSolapamientoVideoBinario($file_data, $trim_mm, 24.0);
                         }
+                        if (function_exists('reinsertarTramoV2VEnOriginal')) {
+                            $file_data = reinsertarTramoV2VEnOriginal($file_data, intval($historial_id));
+                        }
                         $file_data = inyectarMetadatosCivitaiMP4($file_data, $historial_id, $pdo);
                     }
 
@@ -657,5 +663,62 @@ if ($action === 'cancelar_tarea') {
     curl_close($ch2);
 
     echo json_encode(['status' => 'cancelled', 'message' => __('msg_task_cancelled')]);
+    exit();
+}
+
+if ($action === 'gestionar_cola_comfy') {
+    $subaction = trim((string)($_POST['subaction'] ?? ''));
+    $baseComfy = rtrim(COMFY_URL, '/');
+
+    if ($subaction === 'delete_item') {
+        $prompt_id = trim((string)($_POST['prompt_id'] ?? ''));
+        if ($prompt_id === '') {
+            echo json_encode(['error' => 'Missing prompt_id']);
+            exit();
+        }
+        $ch = curl_init($baseComfy . '/queue');
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['delete' => [$prompt_id]]));
+        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+        curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        echo json_encode($code >= 200 && $code < 300 ? ['success' => true] : ['error' => __('mon_err_queue_action')]);
+        exit();
+    }
+
+    if ($subaction === 'clear_pending') {
+        // En ComfyUI, POST /queue {"clear": true} limpia SOLO queue_pending sin interrumpir queue_running
+        $ch = curl_init($baseComfy . '/queue');
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['clear' => true]));
+        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+        curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        echo json_encode($code >= 200 && $code < 300 ? ['success' => true] : ['error' => __('mon_err_queue_action')]);
+        exit();
+    }
+
+    if ($subaction === 'interrupt_running') {
+        $ch = curl_init($baseComfy . '/interrupt');
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+        curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        echo json_encode($code >= 200 && $code < 300 ? ['success' => true] : ['error' => __('mon_err_queue_action')]);
+        exit();
+    }
+
+    echo json_encode(['error' => 'Invalid subaction']);
     exit();
 }

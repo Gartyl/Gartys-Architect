@@ -448,6 +448,9 @@ function loadPreferences(sel) {
             }
         });
     }
+    if (typeof window.recalcularTiempoVideo === 'function') {
+        window.recalcularTiempoVideo();
+    }
 }
 
 document.addEventListener('change', function(e) {

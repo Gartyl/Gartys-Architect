@@ -79,34 +79,48 @@ window.obtenerLimiteFramesVideo = function() {
     return limitesFallback[resTier];
 };
 
-// --- MOTOR AUTOREGRESIVO JS (EL DIRECTOR DE ORQUESTA DE FRAMES) ---
-async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesOverride = null) {
-    const framesPorTramo = maxFramesOverride || (typeof window.obtenerLimiteFramesVideo === 'function' ? window.obtenerLimiteFramesVideo() : 121); 
-    const totalTramos = Math.ceil(totalFramesPeticion / framesPorTramo);
+// --- MOTOR AUTOREGRESIVO JS (EL DIRECTOR DE ORQUESTA DE FRAMES Y STORYBOARD) ---
+window._abortVideoChain = false;
+
+window.detenerColaVideo = function() {
+    window._abortVideoChain = true;
+    const btn = document.getElementById('btnAbortVideoChain');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i class="bi bi-hourglass-split me-1"></i>${(window.StoryboardLang?.vid_sb_stopping_queue) || 'Deteniendo tras este tramo...'}`;
+    }
+};
+
+async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesOverride = null, storyboardCfg = null) {
+    const framesPorTramo = maxFramesOverride || (typeof window.obtenerLimiteFramesVideo === 'function' ? window.obtenerLimiteFramesVideo() : 121);
+    const esStoryboard = Boolean(storyboardCfg && Array.isArray(storyboardCfg.escenas) && storyboardCfg.escenas.length > 0);
+    const escenasSB = esStoryboard ? storyboardCfg.escenas.map(e => ({ ...e })) : null;
+    const unirAlFinal = esStoryboard ? (storyboardCfg.unirFinal !== false) : true;
+    const totalTramos = esStoryboard ? escenasSB.length : Math.ceil(totalFramesPeticion / framesPorTramo);
     let tramosNombres = [];
-    
+    window._abortVideoChain = false;
+
     let audioDataOriginal = fdOriginal.get('audio_data');
-    fdOriginal.delete('audio_data'); 
-    
-    // FIX HISTORIAL: Borramos el ID anterior para forzar una fila nueva en la BD (Evita mezclar Wan y LTX)
+    fdOriginal.delete('audio_data');
+
+    // FIX HISTORIAL: Borramos el ID anterior para forzar una fila nueva en la BD
     fdOriginal.delete('historial_id');
-    if (typeof currentPromptId !== 'undefined') currentPromptId = 0; 
-    
+    if (typeof currentPromptId !== 'undefined') currentPromptId = 0;
+
     const progressContainer = document.getElementById('progressContainer');
     const progressBar = document.getElementById('progressBar');
     const progressText = document.getElementById('progressText');
-    const visorInfo = document.getElementById('imageResult'); 
+    const visorInfo = document.getElementById('imageResult');
 
-    // Helper para pintar el vídeo finalizado en el visor principal (con o sin construirTarjetaImagen)
     const renderizarVideoFinalEnVisor = (b64OrUrl, fileName = 'video.mp4') => {
         window._wsRenderFinished = true;
         if (!visorInfo) return;
         if (typeof construirTarjetaImagen === 'function') {
-			visorInfo.innerHTML = `<div class="row g-3">${construirTarjetaImagen(fileName !== 'video.mp4' ? fileName : b64OrUrl, 0, false, false, fileName)}</div>`;
-			return;
-		}
-        const srcVideo = (fileName && fileName !== 'video.mp4') 
-            ? (`galeria/${fileName}?t=${Date.now()}`) 
+            visorInfo.innerHTML = `<div class="row g-3">${construirTarjetaImagen(fileName !== 'video.mp4' ? fileName : b64OrUrl, 0, false, false, fileName)}</div>`;
+            return;
+        }
+        const srcVideo = (fileName && fileName !== 'video.mp4')
+            ? (`galeria/${fileName}?t=${Date.now()}`)
             : (String(b64OrUrl).startsWith('data:') ? b64OrUrl : `data:video/mp4;base64,${b64OrUrl}`);
         visorInfo.innerHTML = `
             <div class="card bg-dark border-secondary shadow-lg overflow-hidden mx-auto" style="max-width: 900px;">
@@ -114,8 +128,7 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
             </div>`;
     };
 
-    // --- Función radar interna con cerrojo anti-solapamiento y límite de 30 min ---
-    const pollTicket = async (promptId, dbId, numTramo) => {
+    const pollTicket = async (promptId, dbId, numTramo, labelTramo) => {
         return new Promise((resolve, reject) => {
             let attempts = 0;
             let isPolling = false;
@@ -124,36 +137,34 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
                 isPolling = true;
                 attempts++;
 
-                // Actualizamos el subtítulo del visor WebSocket si está en pantalla para que el usuario sepa en qué tramo va
                 const wsStatus = document.getElementById('wsNodeStatus');
                 if (wsStatus && totalTramos > 1) {
-                    wsStatus.innerText = `${GartyLang.msg_proc_tramo1 || 'Procesando tramo'} ${numTramo} ${GartyLang.msg_proc_tramo2 || 'de'} ${totalTramos}...`;
+                    wsStatus.innerText = labelTramo || `${GartyLang.msg_proc_tramo1 || 'Procesando tramo'} ${numTramo} ${GartyLang.msg_proc_tramo2 || 'de'} ${totalTramos}...`;
                 }
 
-                // Límite de 30 minutos (600 * 3s)
                 if (attempts > 600) {
                     clearInterval(interval);
                     isPolling = false;
                     reject(new Error(GartyLang.err_timeout_invalid || "Timeout esperando a ComfyUI"));
                     return;
                 }
-                
-                let fdCheck = new FormData(); 
-                fdCheck.append('action', 'check_ticket'); 
-                fdCheck.append('prompt_id', promptId); 
+
+                let fdCheck = new FormData();
+                fdCheck.append('action', 'check_ticket');
+                fdCheck.append('prompt_id', promptId);
                 fdCheck.append('historial_id', dbId);
                 try {
                     let resC = await fetch('procesar.php', { method: 'POST', body: fdCheck });
                     let dataC = await resC.json();
-                    if (dataC.error || dataC.status === 'failed' || dataC.status === 'error') { 
+                    if (dataC.error || dataC.status === 'failed' || dataC.status === 'error') {
                         clearInterval(interval);
                         isPolling = false;
-                        reject(new Error(dataC.error || dataC.msg || "Error en ComfyUI al generar el tramo.")); 
+                        reject(new Error(dataC.error || dataC.msg || "Error en ComfyUI al generar el tramo."));
                         return;
-                    } else if (dataC.status === 'completed') { 
+                    } else if (dataC.status === 'completed') {
                         clearInterval(interval);
                         isPolling = false;
-                        resolve(dataC); 
+                        resolve(dataC);
                         return;
                     }
                 } catch(e) {
@@ -169,39 +180,93 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
         if (progressContainer) { progressContainer.classList.remove('d-none'); progressContainer.style.display = 'block'; }
         if (progressBar) {
             progressBar.className = 'progress-bar progress-bar-striped progress-bar-animated bg-success';
-            progressBar.style.cssText = ''; 
+            progressBar.style.cssText = '';
         }
 
         if (isNaN(totalTramos) || totalTramos <= 0) {
             throw new Error(GartyLang.err_invalid_frames);
         }
 
+        // Si el Storyboard pide traducir escenas, lo hacemos TODO antes de arrancar ComfyUI (libera VRAM de Ollama)
+        if (esStoryboard && storyboardCfg.traducirEscenas) {
+            for (let t = 0; t < escenasSB.length; t++) {
+                if (progressText) {
+                    const txtTrad = ((window.StoryboardLang?.vid_sb_translating_scene) || 'Traduciendo escena {cur} de {tot}...')
+						.replace('{cur}', t + 1)
+						.replace('{tot}', escenasSB.length);
+					progressText.innerHTML = `<i class="bi bi-translate text-info me-1"></i> ${txtTrad}`;
+                }
+                try {
+                    const fdTrad = new FormData();
+                    fdTrad.append('action', 'traducir_rapido');
+                    fdTrad.append('texto', escenasSB[t].prompt);
+                    const resT = await fetch('procesar.php', { method: 'POST', body: fdTrad });
+                    const dataT = await resT.json();
+                    if (dataT && dataT.traduccion && dataT.traduccion.trim()) {
+                        escenasSB[t].prompt = dataT.traduccion.trim();
+                    }
+                } catch (eT) {
+                    console.warn('Fallo traduciendo escena ' + (t + 1), eT);
+                }
+            }
+        }
+
+        const baseSeedRaw = parseInt(fdOriginal.get('seed'));
+        const hasFixedSeed = !isNaN(baseSeedRaw) && baseSeedRaw > 0;
+
         for (let i = 0; i < totalTramos; i++) {
-            window._wsRenderFinished = false; // Permitimos al WebSocket mostrar el % de este tramo
+            if (window._abortVideoChain) break;
+
+            window._wsRenderFinished = false;
             let fdTramo = new FormData();
             for (let pair of fdOriginal.entries()) {
                 fdTramo.append(pair[0], pair[1]);
             }
-            
-            fdTramo.set('video_frames', framesPorTramo);
+
+            let framesEsteTramo = framesPorTramo;
+            let labelProgreso = `${GartyLang.msg_proc_tramo1 || 'Procesando tramo'} ${i + 1} ${GartyLang.msg_proc_tramo2 || 'de'} ${totalTramos}...`;
+
+            if (esStoryboard) {
+                const esc = escenasSB[i];
+                framesEsteTramo = Math.max(17, Math.min(framesPorTramo, parseInt(esc.frames) || framesPorTramo));
+                fdTramo.set('prompt', esc.prompt);
+                fdTramo.set('descripcion_original', `[Storyboard ${i + 1}/${totalTramos}: ${esc.titulo}] ${esc.prompt}`);
+                if (hasFixedSeed) {
+                    fdTramo.set('seed', baseSeedRaw + i);
+                }
+                labelProgreso = `Storyboard ${i + 1}/${totalTramos}: ${esc.titulo}`;
+            }
+
+            fdTramo.set('video_frames', framesEsteTramo);
             fdTramo.set('is_tramo', 'true');
-            fdTramo.set('async_mode', 'true'); 
-            
+            fdTramo.set('async_mode', 'true');
+			
+			if (totalTramos > 1) {
+                fdTramo.delete('end_image');
+            }
+
             if (i === 0) {
                 if (!fdTramo.get('init_image') && typeof currentImageBase64 !== 'undefined' && currentImageBase64) {
                     let cleanImg = currentImageBase64.includes(',') ? currentImageBase64.split(',')[1] : currentImageBase64;
                     fdTramo.set('init_image', cleanImg);
                 }
             } else {
-                // En los tramos de continuación (2, 3...) usamos exclusivamente el último frame del tramo anterior
+                // En los tramos de continuación (2, 3...) encadenamos el clip anterior en modo 'continue'
                 fdTramo.delete('init_image');
                 fdTramo.delete('has_tray_images');
                 for (let t = 1; t <= 9; t++) fdTramo.delete('tray_image_' + t);
+                fdTramo.set('video_mode', 'continue');
                 fdTramo.set('previous_video', tramosNombres[i - 1]);
             }
-            
-            if (progressText) progressText.innerHTML = `<i class="bi bi-gear-wide-connected spin-icon"></i> ${GartyLang.msg_proc_tramo1} ${i + 1} ${GartyLang.msg_proc_tramo2} ${totalTramos}...`;
-            let porcentaje = Math.round(((i) / totalTramos) * 100);
+
+            const txtStop = (window.StoryboardLang?.vid_sb_btn_stop_queue) || 'Detener cola';
+            const btnStopHtml = totalTramos > 1
+                ? ` <button type="button" id="btnAbortVideoChain" class="btn btn-xs btn-outline-danger py-0 px-2 ms-2" style="font-size:0.75rem;" onclick="detenerColaVideo()"><i class="bi bi-stop-circle me-1"></i>${txtStop}</button>`
+                : '';
+            if (progressText) {
+                progressText.innerHTML = `<i class="bi bi-gear-wide-connected spin-icon"></i> ${labelProgreso}${btnStopHtml}`;
+            }
+            let porcentaje = Math.round((i / totalTramos) * 100);
             if (progressBar) {
                 progressBar.style.width = porcentaje + '%';
                 progressBar.innerText = porcentaje + '%';
@@ -211,7 +276,7 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
             let data = await res.json();
 
             if (data.status === 'ticket_issued' && data.prompt_id) {
-                let finalData = await pollTicket(data.prompt_id, data.historial_id || 0, i + 1);
+                let finalData = await pollTicket(data.prompt_id, data.historial_id || 0, i + 1, labelProgreso);
                 let nombreArchivoTramo = (finalData.filenames && finalData.filenames[0]) || finalData.filename || '';
                 if (nombreArchivoTramo) {
                     tramosNombres.push(nombreArchivoTramo);
@@ -225,7 +290,23 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
             }
         }
 
-        // Bloqueamos el WebSocket para que no pise el visor mientras FFmpeg ensambla el MP4 final
+        if (tramosNombres.length === 0) {
+            if (progressContainer) progressContainer.style.display = 'none';
+            if (typeof stopProgressBar === 'function') stopProgressBar();
+            return;
+        }
+
+        // Si el usuario desactivó la unión o solo se generó 1 tramo, mostramos el último clip directo
+        if (!unirAlFinal || tramosNombres.length === 1) {
+            const ultimo = tramosNombres[tramosNombres.length - 1];
+            renderizarVideoFinalEnVisor('', ultimo);
+            if (progressContainer) progressContainer.style.display = 'none';
+            if (typeof stopProgressBar === 'function') stopProgressBar();
+            if (typeof cargarGaleria === 'function') cargarGaleria(1, false);
+            return;
+        }
+
+        // Ensamblado final con FFmpeg
         window._wsRenderFinished = true;
         const wsStatusFinal = document.getElementById('wsNodeStatus');
         if (wsStatusFinal) wsStatusFinal.innerText = GartyLang.msg_assemble_text || 'Ensamblando vídeo final con FFmpeg...';
@@ -236,23 +317,23 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
             progressBar.innerText = GartyLang.msg_assemble_bar;
         }
         if (progressText) progressText.innerHTML = `<i class="bi bi-gear-fill spin-icon"></i> ${GartyLang.msg_assemble_text}`;
-        
+
         let fdConcat = new FormData();
         fdConcat.append('action', 'concatenar_videos');
         fdConcat.append('videos_array', JSON.stringify(tramosNombres));
-        
+
         const fpsElegidos = document.getElementById('videoFpsSelector') ? document.getElementById('videoFpsSelector').value : 16;
         fdConcat.append('video_fps', fpsElegidos);
-        
+
         if (audioDataOriginal) {
-            let cleanAudio = (typeof audioDataOriginal === 'string' && audioDataOriginal.includes(',')) 
+            let cleanAudio = (typeof audioDataOriginal === 'string' && audioDataOriginal.includes(','))
                              ? audioDataOriginal.split(',')[1] : audioDataOriginal;
             fdConcat.append('audio_data', cleanAudio);
         }
-        
+
         let resConcat = await fetch('procesar.php', { method: 'POST', body: fdConcat });
         let dataConcat = await resConcat.json();
-        
+
         if (dataConcat.status === 'completed') {
             const vidB64 = (dataConcat.images && dataConcat.images[0]) || '';
             const vidFile = dataConcat.final_filename || (dataConcat.filenames && dataConcat.filenames[0]) || dataConcat.filename || 'video.mp4';
@@ -264,7 +345,7 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
         } else {
             throw new Error(dataConcat.error || GartyLang.err_concat_ffmpeg);
         }
-        
+
     } catch (err) {
         window._wsRenderFinished = true;
         console.error(GartyLang.log_err_concat_engine, err);
@@ -273,11 +354,11 @@ async function lanzarVideoEncadenado(fdOriginal, totalFramesPeticion, maxFramesO
         if (progressText) progressText.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle"></i> ${GartyLang.swal_err_title}: ${err.message}</span>`;
         if (progressBar) {
             progressBar.className = 'progress-bar progress-bar-striped bg-danger';
-            progressBar.style.cssText = ''; 
+            progressBar.style.cssText = '';
         }
         if (typeof stopProgressBar === 'function') stopProgressBar();
         SwalDark.fire({ icon: 'error', title: GartyLang.swal_err_title || 'Error en Vídeo', html: err.message });
-        throw err; 
+        throw err;
     }
 }
 
@@ -345,6 +426,7 @@ function actualizarBarraFusion() {
     if (listaVideosFusion.length > 0) {
         barra.style.display = 'flex';
         contador.innerText = listaVideosFusion.length + (listaVideosFusion.length === 1 ? ' ' + GartyLang.msg_vid_queue_sing : ' ' + GartyLang.msg_vid_queue_plur);
+        if (typeof window.sincronizarBotonFusion === 'function') window.sincronizarBotonFusion();
     } else {
         barra.style.display = 'none';
     }
@@ -352,8 +434,18 @@ function actualizarBarraFusion() {
 
 // 4. El botón mágico que manda la orden a FFMPEG
 async function ejecutarMesaDeMezclas() {
-    if (listaVideosFusion.length < 2) {
+    const postActivo = (typeof window.hayPostProcesoFusionActivo === 'function') && window.hayPostProcesoFusionActivo();
+    if (listaVideosFusion.length === 0) {
         SwalDark.fire({icon: 'warning', title: GartyLang.swal_warn_vid_title, text: GartyLang.swal_warn_vid_req});
+        return;
+    }
+    if (listaVideosFusion.length === 1 && !postActivo) {
+        document.getElementById('panelMergePost')?.classList.remove('d-none');
+        SwalDark.fire({
+            icon: 'info',
+            title: GartyLang.swal_warn_vid_title,
+            text: (window.MergePostLang && window.MergePostLang.warn_single_no_post) ? window.MergePostLang.warn_single_no_post : GartyLang.swal_warn_vid_req
+        });
         return;
     }
 
@@ -365,6 +457,24 @@ async function ejecutarMesaDeMezclas() {
     fdConcat.append('action', 'concatenar_videos');
     fdConcat.append('videos_array', JSON.stringify(listaVideosFusion));
     fdConcat.append('borrar_origenes', 'false'); // ¡EL SEGURO ANTI-BORRADO EN ACCIÓN!
+	
+	// Post-procesado rápido FFmpeg (FPS, velocidad y mezcla de audio)
+    fdConcat.append('merge_post_ui', '1');
+    const mFpsEl  = document.getElementById('mergeFpsMode');
+    const mBldEl  = document.getElementById('mergeFpsBlend');
+    const mSpdEl  = document.getElementById('mergeSpeed');
+    const mOrigEl = document.getElementById('mergeOrigVol');
+    const mExtEl  = document.getElementById('mergeExtraVol');
+    const mAudInp = document.getElementById('mergeExtraAudioInput');
+
+    if (mFpsEl)  fdConcat.append('merge_fps_mode', mFpsEl.value);
+    if (mBldEl)  fdConcat.append('merge_fps_blend', mBldEl.checked ? '1' : '0');
+    if (mSpdEl)  fdConcat.append('merge_speed', mSpdEl.value);
+    if (mOrigEl) fdConcat.append('merge_orig_vol', (parseFloat(mOrigEl.value) / 100).toFixed(2));
+    if (mExtEl)  fdConcat.append('merge_extra_vol', (parseFloat(mExtEl.value) / 100).toFixed(2));
+    if (mAudInp && mAudInp.files && mAudInp.files[0]) {
+        fdConcat.append('extra_audio', mAudInp.files[0]);
+    }
 
     try {
         let res = await fetch('procesar.php', { method: 'POST', body: fdConcat });
@@ -373,6 +483,9 @@ async function ejecutarMesaDeMezclas() {
         if (data.status === 'completed') {
             listaVideosFusion = [];
             actualizarBarraFusion();
+			
+			if (typeof window.resetearPostProcesoFusion === 'function') window.resetearPostProcesoFusion();
+            document.getElementById('panelMergePost')?.classList.add('d-none');
             
             document.querySelectorAll('.merge-checkbox').forEach(cb => cb.checked = false);
             
@@ -399,8 +512,12 @@ async function ejecutarMesaDeMezclas() {
         SwalDark.fire({icon: 'error', title: GartyLang.swal_comm_err_title, text: err.message});
     }
 
-    btn.innerHTML = `<i class="bi bi-film"></i> ${GartyLang.btn_join_vid}`;
     btn.disabled = false;
+    if (typeof window.sincronizarBotonFusion === 'function') {
+        window.sincronizarBotonFusion();
+    } else {
+        btn.innerHTML = `<i class="bi bi-film"></i> ${GartyLang.btn_join_vid}`;
+    }
 }
 
 window.recalcularImagenVideo = function() {
