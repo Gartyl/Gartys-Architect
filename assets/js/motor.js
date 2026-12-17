@@ -3822,16 +3822,19 @@ async function runGpu(mode = 'directo') {
     if (window.loteBatchActivo && window.loteIndiceActual === 1) limpiarPanel = true;
     else if (!window.loteBatchActivo && window.ultimoModeloGenerado !== currentModelCheck) limpiarPanel = true;
 
-    if (limpiarPanel) {
+    const hayColaActiva = Boolean(window.activeRadars && Object.keys(window.activeRadars).length > 0);
+    if (limpiarPanel && !hayColaActiva) {
         resDiv.innerHTML = '';
-        if (mode === 'directo' && resultsArea && !isModoDirecto) resultsArea.classList.add('d-none'); 
+        if (mode === 'directo' && resultsArea && !isModoDirecto) resultsArea.classList.add('d-none');
     }
 
     let pContainer = document.getElementById('livePreviewContainer');
-    
+
     const modLower = currentModelCheck.toLowerCase();
     const isPureRembgVid = Boolean(document.getElementById('rembgToggle')?.checked && document.getElementById('pureRembgToggle')?.checked && typeof window.currentVideoBase64 === 'string' && window.currentVideoBase64.startsWith('data:video/'));
-    window.isCurrentTaskVideo = (originalCategory === '[VIDEO]' || isPureRembgVid || modLower.includes('ltx') || modLower.includes('wan') || modLower.includes('cogvideo'));
+    if (!hayColaActiva) {
+        window.isCurrentTaskVideo = (originalCategory === '[VIDEO]' || isPureRembgVid || modLower.includes('ltx') || modLower.includes('wan') || modLower.includes('cogvideo'));
+    }
 
     const txtBadge = window.isCurrentTaskVideo 
         ? ((typeof GartyLang !== 'undefined' && GartyLang.gpu_animating_video) ? GartyLang.gpu_animating_video : 'Generando vídeo...')
@@ -3866,7 +3869,7 @@ async function runGpu(mode = 'directo') {
             rowContainer = resDiv.querySelector('.row.g-3');
         }
         rowContainer.insertAdjacentHTML('beforeend', htmlPreview);
-    } else {
+    } else if (!hayColaActiva) {
         const pImg = document.getElementById('livePreviewImg');
         if (pImg) {
             pContainer.style.display = 'block';
@@ -4102,42 +4105,71 @@ async function runGpu(mode = 'directo') {
         const res = await fetch('procesar.php', { method: 'POST', body: fd }); 
         const data = await res.json();
         
+        const restaurarTrasError = () => {
+            const pendientesBtn = Object.values(window.activeRadars || {}).filter(r => r.btnElement === buttonUsed).length;
+            if (pendientesBtn > 0 && buttonUsed && !window.bucleInfinitoActivo && !window.loteBatchActivo) {
+                const txtEncolar = (typeof GartyLang !== 'undefined' && GartyLang.btn_encolar_render) ? GartyLang.btn_encolar_render : 'Encolar otro';
+                buttonUsed.innerHTML = `<i class="bi bi-plus-circle me-1"></i> ${txtEncolar} (${pendientesBtn})`;
+                buttonUsed.disabled = false;
+            } else {
+                const textoSeguro = (typeof originalBtnText === 'string' && originalBtnText.includes('bi-plus-circle')) ? null : originalBtnText;
+                _actualizarBotonRender(buttonUsed, 'restaurar', textoSeguro);
+            }
+        };
+
         if (data.error) {
-            if (typeof stopProgressBar === 'function') stopProgressBar(); 
-            
-            // 👇 NUEVO: Destruir el visor fantasma si ComfyUI rechaza el ticket al instante
-            const orphanPreview = document.getElementById('livePreviewContainer');
-            if (orphanPreview) orphanPreview.remove();
-            
+            if (!window.activeRadars || Object.keys(window.activeRadars).length === 0) {
+                if (typeof stopProgressBar === 'function') stopProgressBar();
+                const orphanPreview = document.getElementById('livePreviewContainer');
+                if (orphanPreview) orphanPreview.remove();
+            }
+
             SwalDark.fire({ toast: false, position: 'center', icon: 'error', title: GartyLang.swal_gen_cancel_title, html: data.error, confirmButtonText: `<i class="bi bi-check2-circle"></i> ${GartyLang.btn_entendido}` });
-            _actualizarBotonRender(buttonUsed, 'restaurar', originalBtnText);
-            return; 
+            restaurarTrasError();
+            return;
         }
-        
+
         if (data.status === 'ticket_issued' && data.prompt_id) {
             // FIX: Secuestro local de ID para evitar pisados asíncronos en colas rápidas
             const localDbId = data.historial_id || currentPromptId;
-            currentPromptId = localDbId; 
-            
-            if (!window.bucleInfinitoActivo && !window.loteBatchActivo) {
+            currentPromptId = localDbId;
+
+            const esImagenUnica = (originalCategory !== '[VIDEO]' && !window.isCurrentTaskVideo && !window.bucleInfinitoActivo && !window.loteBatchActivo);
+
+            iniciarRadarGpu(data.prompt_id, resDiv, buttonUsed, localDbId, originalCategory, null, esImagenUnica);
+
+            if (esImagenUnica && buttonUsed) {
+                const enColaBtn = Object.values(window.activeRadars || {}).filter(r => r.btnElement === buttonUsed).length;
+                buttonUsed.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> ${GartyLang.btn_procesando || 'Procesando...'} (${enColaBtn})`;
+                setTimeout(() => {
+                    if (window.bucleInfinitoActivo || window.loteBatchActivo) return;
+                    const pendientesAhora = Object.values(window.activeRadars || {}).filter(r => r.btnElement === buttonUsed).length;
+                    if (pendientesAhora > 0) {
+                        const txtEncolar = (typeof GartyLang !== 'undefined' && GartyLang.btn_encolar_render) ? GartyLang.btn_encolar_render : 'Encolar otro';
+                        buttonUsed.innerHTML = `<i class="bi bi-plus-circle me-1"></i> ${txtEncolar} (${pendientesAhora})`;
+                        buttonUsed.disabled = false;
+                    }
+                }, 1000);
+            } else if (!window.bucleInfinitoActivo && !window.loteBatchActivo && buttonUsed) {
                 buttonUsed.innerText = GartyLang.btn_procesando || 'Procesando...';
             }
-            
-            iniciarRadarGpu(data.prompt_id, resDiv, buttonUsed, localDbId, originalCategory); 
         } else {
-            if (typeof stopProgressBar === 'function') stopProgressBar();
+            if (!window.activeRadars || Object.keys(window.activeRadars).length === 0) {
+                if (typeof stopProgressBar === 'function') stopProgressBar();
+            }
             SwalDark.fire({ icon: 'error', title: GartyLang.swal_gpu_err_title, text: GartyLang.swal_gpu_err_text, confirmButtonText: `<i class="bi bi-check2-circle"></i> ${GartyLang.btn_entendido}` });
-            _actualizarBotonRender(buttonUsed, 'restaurar', originalBtnText);
+            restaurarTrasError();
         }
-    } catch (e) { 
-        if (typeof stopProgressBar === 'function') stopProgressBar();
-        
-        // 👇 NUEVO: Destruir el visor fantasma si hay una caída de red severa
-        const orphanPreview = document.getElementById('livePreviewContainer');
-        if (orphanPreview) orphanPreview.remove();
-        
+    } catch (e) {
+        if (!window.activeRadars || Object.keys(window.activeRadars).length === 0) {
+            if (typeof stopProgressBar === 'function') stopProgressBar();
+            const orphanPreview = document.getElementById('livePreviewContainer');
+            if (orphanPreview) orphanPreview.remove();
+        }
+
         SwalDark.fire({ icon: 'error', title: GartyLang.swal_net_arq_title, text: `${GartyLang.swal_net_arq_text}${e.message}` });
-        _actualizarBotonRender(buttonUsed, 'restaurar', originalBtnText);
+        const textoSeguro = (typeof originalBtnText === 'string' && originalBtnText.includes('bi-plus-circle')) ? null : originalBtnText;
+        _actualizarBotonRender(buttonUsed, 'restaurar', textoSeguro);
     }
 }
 // ==============================================================================
@@ -4370,22 +4402,25 @@ window.abortarRadarPorAtasco = function(promptId, tarea, isPolling, errorMsg = n
     }
 };
 
-function iniciarRadarGpu(promptId, targetDiv, btnElement, dbId, originalCategory, xyLabel = null) {
+function iniciarRadarGpu(promptId, targetDiv, btnElement, dbId, originalCategory, xyLabel = null, allowEnqueue = false) {
     if (stopProgressTimeout) {
         clearTimeout(stopProgressTimeout);
         stopProgressTimeout = null;
     }
+    window.activeRadars = window.activeRadars || {};
+    const yaHabiaActivos = Object.keys(window.activeRadars).length > 0;
+
     const pContainer = document.getElementById('progressContainer');
     if (pContainer) {
         pContainer.classList.remove('d-none');
         pContainer.style.display = 'block';
     }
     const pText = document.getElementById('progressText');
-    if(pText) pText.innerHTML = `<span style="color: #0dcaf0 !important; font-weight: bold;">${typeof GartyLang !== 'undefined' && GartyLang.radar_msg_rendering ? GartyLang.radar_msg_rendering : 'Renderizando...'} (${promptId})</span>`;
+    if (pText && !yaHabiaActivos) {
+        pText.innerHTML = `<span style="color: #0dcaf0 !important; font-weight: bold;">${typeof GartyLang !== 'undefined' && GartyLang.radar_msg_rendering ? GartyLang.radar_msg_rendering : 'Renderizando...'} (${promptId})</span>`;
+    }
 
     window.registrarTicketPendiente(promptId, dbId, originalCategory);
-
-    window.activeRadars = window.activeRadars || {};
 
     window.activeRadars[promptId] = {
         targetDiv: targetDiv,
@@ -4393,8 +4428,9 @@ function iniciarRadarGpu(promptId, targetDiv, btnElement, dbId, originalCategory
         dbId: dbId,
         originalCategory: originalCategory,
         xyLabel: xyLabel,
+        allowEnqueue: Boolean(allowEnqueue),
         intentosRadar: 0,
-        ultimaActividad: Date.now() 
+        ultimaActividad: Date.now()
     };
     
     // Perro Guardián Global
@@ -4537,24 +4573,41 @@ window.recolectarImagenGpu = async function(promptId, isPolling = false) {
 
                 if (pendientesTotales === 0 && !window.bucleInfinitoActivo && !window.loteBatchActivo) {
                     if (typeof stopProgressBar === 'function') stopProgressBar();
+                } else if (pendientesTotales > 0) {
+                    const nextPromptId = Object.keys(window.activeRadars)[0];
+                    const pTextNext = document.getElementById('progressText');
+                    if (pTextNext && nextPromptId) {
+                        pTextNext.innerHTML = `<span style="color: #0dcaf0 !important; font-weight: bold;">${typeof GartyLang !== 'undefined' && GartyLang.radar_msg_rendering ? GartyLang.radar_msg_rendering : 'Renderizando...'} (${nextPromptId})</span>`;
+                    }
                 }
 
                 if (tarea.btnElement && !window.bucleInfinitoActivo && !window.loteBatchActivo) {
                     if (pendientesMismoBoton === 0) {
                         tarea.btnElement.innerText = typeof GartyLang !== 'undefined' && GartyLang.radar_btn_completed ? GartyLang.radar_btn_completed : '¡Completado!';
-                        setTimeout(() => { 
+                        if (tarea.allowEnqueue) tarea.btnElement.disabled = false;
+                        setTimeout(() => {
+                            if (window.bucleInfinitoActivo || window.loteBatchActivo) return;
+                            const aunSinPendientes = Object.values(window.activeRadars || {}).filter(r => r.btnElement === tarea.btnElement).length === 0;
+                            if (!aunSinPendientes) return;
                             let icon = '<i class="bi bi-lightning-fill"></i> ';
                             let text = typeof GartyLang !== 'undefined' && GartyLang.btn_renderizar ? GartyLang.btn_renderizar : 'Renderizar';
                             if (tarea.btnElement.id === 'gpuArquitectoBtn') {
                                 icon = '<i class="bi bi-gpu-card"></i> ';
                                 text = typeof GartyLang !== 'undefined' && GartyLang.btn_rendprompt ? GartyLang.btn_rendprompt : 'Arquitecto';
                             }
-                            tarea.btnElement.innerHTML = icon + text; 
-                            tarea.btnElement.disabled = false; 
+                            tarea.btnElement.innerHTML = icon + text;
+                            tarea.btnElement.disabled = false;
                         }, 3000);
                     } else {
-                        const txtRestantes = (typeof GartyLang !== 'undefined' && GartyLang.lbl_remaining) ? GartyLang.lbl_remaining : 'quedan';
-						tarea.btnElement.innerText = `${typeof GartyLang !== 'undefined' && GartyLang.btn_procesando ? GartyLang.btn_procesando : 'Procesando...'} (${txtRestantes} ${pendientesMismoBoton})...`;
+                        const modoEncolarActivo = tarea.allowEnqueue || Object.values(window.activeRadars).some(r => r.btnElement === tarea.btnElement && r.allowEnqueue);
+                        if (modoEncolarActivo) {
+                            const txtEncolar = (typeof GartyLang !== 'undefined' && GartyLang.btn_encolar_render) ? GartyLang.btn_encolar_render : 'Encolar otro';
+                            tarea.btnElement.innerHTML = `<i class="bi bi-plus-circle me-1"></i> ${txtEncolar} (${pendientesMismoBoton})`;
+                            tarea.btnElement.disabled = false;
+                        } else {
+                            const txtRestantes = (typeof GartyLang !== 'undefined' && GartyLang.lbl_remaining) ? GartyLang.lbl_remaining : 'quedan';
+                            tarea.btnElement.innerText = `${typeof GartyLang !== 'undefined' && GartyLang.btn_procesando ? GartyLang.btn_procesando : 'Procesando...'} (${txtRestantes} ${pendientesMismoBoton})...`;
+                        }
                     }
                 }
             } else {
@@ -5135,33 +5188,55 @@ window.toggleModoIngreso = function() {
         const arqAct = document.getElementById('arquitectoActionArea'); if(arqAct) arqAct.classList.add('d-none');
 
     } else {
-        if(lblIdea) lblIdea.innerHTML = GartyLang.tit_idea || 'Idea Inicial';
-        
+        if (lblIdea) lblIdea.innerHTML = GartyLang.tit_idea || 'Idea Inicial';
+        if (contenedorIdea) contenedorIdea.classList.remove('d-none');
+
+        const alertArq = document.querySelector('#results .alert');
+        if (alertArq) alertArq.classList.remove('d-none');
+
         // --- RESTAURAMOS EL TRADUCTOR ---
-        // Simplemente quitamos el candado fuerte inline.
-        // Toda la lógica de si debe mostrarse o no según el modelo se gestiona abajo en updateUIForSelector
         if (translateToggleBlock) {
             translateToggleBlock.style.removeProperty('display');
         }
-        
-        // Limpiamos los "important" para que el sistema normal respire
-        if(submitBtn) submitBtn.style.removeProperty('display');
-        if(amplifyBtn) amplifyBtn.style.removeProperty('display');
-        if(surpriseBtn) surpriseBtn.style.removeProperty('display');
-        if(gpuDirectBtn) gpuDirectBtn.style.removeProperty('display');
-        if(llmDirectBtn) llmDirectBtn.style.removeProperty('display');
 
-        // Devolvemos la botonera a su sitio original (sin romper el flexbox)
-        if (mainButtonsContainer) {
-            const trBlock = document.getElementById('translateToggleBlock');
-            if (trBlock && trBlock.parentElement) {
-                trBlock.parentElement.after(mainButtonsContainer);
-            }
+        // Limpiamos los "important" para que el sistema normal respire
+        if (submitBtn) submitBtn.style.removeProperty('display');
+        if (amplifyBtn) amplifyBtn.style.removeProperty('display');
+        if (surpriseBtn) surpriseBtn.style.removeProperty('display');
+        if (gpuDirectBtn) gpuDirectBtn.style.removeProperty('display');
+        if (llmDirectBtn) llmDirectBtn.style.removeProperty('display');
+
+        // Devolvemos la botonera a su posición original exacta al pie de #upperInputBlock
+        if (mainButtonsContainer && upperInputBlock) {
+            upperInputBlock.appendChild(mainButtonsContainer);
         }
-		
-		clearResultsUI();
+
+        clearResultsUI();
         updateUIForSelector(selValue);
     }
+};
+
+// Cierra solo las cajas del Arquitecto sin borrar la Idea ni las imágenes ya generadas
+window.cerrarPanelArquitecto = function() {
+    const isDirect = Boolean(document.getElementById('modoDirectoToggle')?.checked);
+    if (isDirect) return;
+
+    ['results', 'descriptionArea', 'promptArea', 'negativeArea', 'arquitectoActionArea', 'llmActionArea'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('d-none');
+    });
+
+    ['posContent', 'negContent', 'descriptionContent'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = '';
+    });
+
+    currentPromptId = 0;
+    lastGeneratedPrompt = { pos: "", neg: "" };
+    currentSessionFingerprint = "";
+
+    const sel = document.getElementById('selector')?.value;
+    if (sel && typeof updateUIForSelector === 'function') updateUIForSelector(sel);
 };
 
 // --- Sincronización Cajas / Desplegables ---

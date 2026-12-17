@@ -494,6 +494,7 @@ return [
     'mon_tit_vram' => "VRAM (NVIDIA)",
     'mon_vram_free' => "GB Free",
     'mon_wait_gpu' => "Waiting for GPU data...",
+	'btn_encolar_render' => "Queue another",
 
     // ==============================================================================
     // 05. SELECTORES Y DESPLEGABLES (Opciones)

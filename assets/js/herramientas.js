@@ -994,16 +994,49 @@ if (botonDadoMagico) {
     };
 }
 
-// --- BOTÓN LIMPIAR RECARGA ---
+// --- BOTÓN LIMPIAR (En caliente, sin recargar ni cambiar de categoría) ---
 const clearBtnEl = document.getElementById('clearBtn');
-if(clearBtnEl) {
+if (clearBtnEl) {
     clearBtnEl.addEventListener('click', function(event) {
         event.preventDefault();
-        try {
-            let selector = document.getElementById('selector');
-            if (selector) sessionStorage.setItem('selectorGuardado', selector.value);
-        } catch (error) { console.error(GartyLang.log_err_selector, error); }
-        window.location.href = window.location.pathname;
+
+        const desc = document.getElementById('descripcion');
+        if (desc) desc.value = '';
+
+        const descContent = document.getElementById('descriptionContent');
+        if (descContent) descContent.innerText = '';
+
+        const manualNeg = document.getElementById('manualNegativeToggle');
+        if (manualNeg && manualNeg.checked) {
+            manualNeg.checked = false;
+            if (typeof toggleManualNegative === 'function') toggleManualNegative(false);
+        }
+
+        const hayColaActiva = Boolean(window.activeRadars && Object.keys(window.activeRadars).length > 0);
+        const livePrev = hayColaActiva ? document.getElementById('livePreviewContainer') : null;
+        const btnDirecto = document.getElementById('gpuDirectBtn');
+        const btnSnap = (hayColaActiva && btnDirecto) ? { html: btnDirecto.innerHTML, disabled: btnDirecto.disabled } : null;
+
+        if (typeof clearResultsUI === 'function') {
+            clearResultsUI();
+        }
+
+        if (btnSnap && btnDirecto) {
+            btnDirecto.innerHTML = btnSnap.html;
+            btnDirecto.disabled = btnSnap.disabled;
+        }
+
+        if (livePrev) {
+            const imgRes = document.getElementById('imageResult');
+            if (imgRes) {
+                imgRes.innerHTML = '<div class="row g-3"></div>';
+                imgRes.querySelector('.row.g-3').appendChild(livePrev);
+            }
+        }
+
+        const isDirect = Boolean(document.getElementById('modoDirectoToggle')?.checked);
+        const focusEl = isDirect ? document.getElementById('posContent') : desc;
+        if (focusEl && !focusEl.disabled) focusEl.focus();
     });
 }
 

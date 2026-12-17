@@ -494,6 +494,7 @@ return [
     'mon_tit_vram' => "VRAM (NVIDIA)",
     'mon_vram_free' => "GB Lliures",
     'mon_wait_gpu' => "Esperant dades de la GPU...",
+	'btn_encolar_render' => "Afegir a la cua",
 
     // ==============================================================================
     // 05. SELECTORES Y DESPLEGABLES (Opciones)

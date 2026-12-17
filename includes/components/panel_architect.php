@@ -1,6 +1,9 @@
 <div id="results" class="mt-4 d-none border-top border-secondary pt-4">
-      <div class="alert alert-dark border-secondary shadow-sm mb-4">
-          <i class="bi bi-info-circle text-info"></i> <b><?= __('btn_arquitecto') ?>:</b> <?= __('txt_laiahaes') ?>
+      <div class="alert alert-dark border-secondary shadow-sm mb-4 d-flex justify-content-between align-items-center gap-2">
+          <div>
+              <i class="bi bi-info-circle text-info"></i> <b><?= __('btn_arquitecto') ?>:</b> <?= __('txt_laiahaes') ?>
+          </div>
+          <button type="button" class="btn-close btn-close-white btn-sm" onclick="cerrarPanelArquitecto()" title="<?= __('btn_cerrar') ?? 'Cerrar' ?>"></button>
       </div>
       
       <div id="descriptionArea" class="d-none">
