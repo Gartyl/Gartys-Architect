@@ -139,6 +139,22 @@ window.estilosCanDelete = true;
         renderizarDropdownEstilos(document.getElementById('styleSearchInput')?.value || '');
     };
 
+    window.aplicarEstilosDesdePreset = function (claves, recalcular = false) {
+        const lista = Array.isArray(claves) ? claves : [];
+        const unicas = [...new Set(lista.filter(k => typeof k === 'string' && k.trim() !== ''))];
+        const hayCatalogo = Object.keys(window.stylePresets || {}).length > 0;
+
+        window.estilosSeleccionados = hayCatalogo
+            ? unicas.filter(k => Boolean(window.stylePresets[k]))
+            : unicas;
+
+        renderizarChipsEstilos();
+        renderizarDropdownEstilos(document.getElementById('styleSearchInput')?.value || '');
+        if (recalcular && typeof window.recalculatePrompts === 'function') {
+            window.recalculatePrompts();
+        }
+    };
+
     function renderizarDropdownEstilos(query) {
         const dd = document.getElementById('styleSearchDropdown');
         if (!dd) return;

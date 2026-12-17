@@ -33,14 +33,21 @@ async function loadPersonalPresetsList() {
 
 // 2. Guardar preset actual
 async function savePersonalPreset() {
+    const presetActual = document.getElementById('personalPresetSelector')?.value?.trim() || '';
+
     const { value: presetName } = await SwalDark.fire({
         title: `<i class="bi bi-floppy text-success"></i> ${GartyLang.swal_save_preset_title}`,
         text: GartyLang.swal_save_preset_text,
         input: 'text',
+        inputValue: presetActual,
         inputPlaceholder: GartyLang.swal_save_preset_ph,
         showCancelButton: true,
         confirmButtonText: GartyLang.btn_guardar,
         cancelButtonText: GartyLang.btn_cancelar,
+        didOpen: (popup) => {
+            const inp = popup.querySelector('.swal2-input');
+            if (inp && inp.value) inp.select();
+        },
         inputValidator: (value) => {
             if (!value || value.trim() === "") {
                 return GartyLang.swal_save_preset_val;
@@ -49,6 +56,27 @@ async function savePersonalPreset() {
     });
 
     if (!presetName) return;
+
+    const nombreLimpio = presetName.trim();
+    const existente = Object.keys(personalPresetsData || {}).find(
+        k => k.toLowerCase() === nombreLimpio.toLowerCase()
+    );
+
+    if (existente) {
+        const confirmOverwrite = await SwalDark.fire({
+            icon: 'warning',
+            title: GartyLang.swal_overwrite_preset_title || '¿Sobrescribir preset?',
+            text: (GartyLang.swal_overwrite_preset_text || "Ya existe un preset llamado '{name}'. ¿Quieres reemplazarlo con la configuración actual?").replace('{name}', existente),
+            showCancelButton: true,
+            confirmButtonColor: '#d39e00',
+            cancelButtonColor: '#495057',
+            confirmButtonText: `<i class="bi bi-floppy me-1"></i>${GartyLang.btn_sobrescribir || 'Sobrescribir'}`,
+            cancelButtonText: GartyLang.btn_cancelar || 'Cancelar'
+        });
+        if (!confirmOverwrite.isConfirmed) return;
+    }
+
+    const nombreFinal = existente || nombreLimpio;
 
     // Recopilar LoRAs
     const loras = [];
@@ -115,23 +143,31 @@ async function savePersonalPreset() {
         seed: document.getElementById('seedInput') ? document.getElementById('seedInput').value : -1,
         flow_shift: document.getElementById('shiftInput') ? document.getElementById('shiftInput').value : '',
         loras: loras,
-		refmod_retention: document.getElementById('refmodRetention')?.value || '1.0',
-		refmods: refmods
+        estilos: Array.isArray(window.estilosSeleccionados) ? [...window.estilosSeleccionados] : [],
+        refmod_retention: document.getElementById('refmodRetention')?.value || '1.0',
+        refmods: refmods
     };
 
     try {
         const response = await fetch('/modulos/api_presets.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'save', name: presetName.trim(), config: config })
+            body: JSON.stringify({ action: 'save', name: nombreFinal, config: config })
         });
         const result = await response.json();
-        
+
         if (result.status === 'ok') {
-            loadPersonalPresetsList(); 
+            await loadPersonalPresetsList();
+            const sel = document.getElementById('personalPresetSelector');
+            if (sel) {
+                sel.value = nombreFinal;
+                if (typeof window.syncPersonalPresetCombobox === 'function') {
+                    window.syncPersonalPresetCombobox();
+                }
+            }
             SwalDark.fire({
                 title: GartyLang.swal_saved,
-                text: `${GartyLang.swal_preset_ready1} '${presetName}' ${GartyLang.swal_preset_ready2}`,
+                text: `${GartyLang.swal_preset_ready1} '${nombreFinal}' ${GartyLang.swal_preset_ready2}`,
                 icon: 'success',
                 timer: 2000,
                 showConfirmButton: false
@@ -291,7 +327,11 @@ function loadPersonalPreset() {
 				  rmUI.classList.add('d-none');
 			  }
 		}
-        
+
+        if (typeof window.aplicarEstilosDesdePreset === 'function') {
+            window.aplicarEstilosDesdePreset(Array.isArray(config.estilos) ? config.estilos : []);
+        }
+
         const engineUI = document.getElementById('engineUI');
         const engineToggle = document.getElementById('engineToggle');
         if(engineUI && engineToggle) { engineToggle.checked = true; engineUI.classList.remove('d-none'); }
@@ -311,6 +351,88 @@ function loadPersonalPreset() {
         });
 
     }, 300);
+}
+
+// 3b. Renombrar preset
+async function renamePersonalPreset() {
+    const selector = document.getElementById('personalPresetSelector');
+    const oldName = selector ? selector.value.trim() : '';
+
+    if (!oldName || !personalPresetsData[oldName]) {
+        SwalDark.fire({
+            icon: 'info',
+            title: GartyLang.avis_atencio,
+            text: GartyLang.swal_preset_must_select,
+            confirmButtonText: GartyLang.btn_entendido
+        });
+        return;
+    }
+
+    const { value: newNameRaw } = await SwalDark.fire({
+        title: `<i class="bi bi-pencil text-info"></i> ${GartyLang.swal_rename_preset_title || 'Renombrar preset'}`,
+        input: 'text',
+        inputValue: oldName,
+        inputPlaceholder: GartyLang.swal_save_preset_ph,
+        showCancelButton: true,
+        confirmButtonText: GartyLang.btn_renombrar || 'Renombrar',
+        cancelButtonText: GartyLang.btn_cancelar,
+        didOpen: (popup) => {
+            const inp = popup.querySelector('.swal2-input');
+            if (inp && inp.value) inp.select();
+        },
+        inputValidator: (value) => {
+            const clean = (value || '').trim();
+            if (!clean) return GartyLang.swal_save_preset_val;
+            const dup = Object.keys(personalPresetsData || {}).find(
+                k => k !== oldName && k.toLowerCase() === clean.toLowerCase()
+            );
+            if (dup) {
+                return (GartyLang.swal_rename_preset_dup || "Ya existe otro preset llamado '{name}'.").replace('{name}', dup);
+            }
+        }
+    });
+
+    if (!newNameRaw) return;
+    const newName = newNameRaw.trim();
+    if (newName === oldName) return;
+
+    try {
+        const response = await fetch('/modulos/api_presets.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'rename', old_name: oldName, new_name: newName })
+        });
+        const res = await response.json();
+
+        if (res.status === 'ok') {
+            await loadPersonalPresetsList();
+            const sel = document.getElementById('personalPresetSelector');
+            if (sel) {
+                sel.value = newName;
+                if (typeof window.syncPersonalPresetCombobox === 'function') {
+                    window.syncPersonalPresetCombobox();
+                }
+            }
+            SwalDark.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'success',
+                title: GartyLang.swal_preset_renamed || 'Preset renombrado',
+                showConfirmButton: false,
+                timer: 1500,
+                timerProgressBar: true
+            });
+        } else {
+            throw new Error(res.message || 'Error renombrando preset');
+        }
+    } catch (error) {
+        console.error(error);
+        SwalDark.fire({
+            icon: 'error',
+            title: GartyLang.swal_err_title,
+            text: error.message || 'Error renombrando preset'
+        });
+    }
 }
 
 // 4. Borrar preset

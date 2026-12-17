@@ -57,6 +57,7 @@
                         <div class="btn-group btn-group-sm shadow-sm flex-shrink-0">
                             <button class="btn btn-outline-warning" type="button" onclick="loadPersonalPreset()" title="<?= __('btn_title_apply') ?>"><i class="bi bi-upload"></i> <?= __('btn_aplicar') ?></button>
                             <button class="btn btn-outline-success" type="button" onclick="savePersonalPreset()" title="<?= __('btn_title_save') ?>"><i class="bi bi-floppy"></i> <?= __('btn_guardactual') ?></button>
+                            <button class="btn btn-outline-info" type="button" onclick="renamePersonalPreset()" title="<?= __('btn_title_rename_preset') ?? 'Renombrar preset seleccionado' ?>"><i class="bi bi-pencil"></i></button>
                             <button class="btn btn-outline-danger" type="button" onclick="deletePersonalPreset()" title="<?= __('btn_title_delete') ?>"><i class="bi bi-trash"></i></button>
                         </div>
                     </div>

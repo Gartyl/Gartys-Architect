@@ -177,6 +177,14 @@ return [
 	'swal_restore_estilos_text' => "Es tornaran a importar els estils de fàbrica que faltin sense sobreescriure els actuals.",
 	'msg_estilos_restaurados' => "Estils restaurats",
 	'err_solo_admin_borrar_estilo' => "Només l'administrador pot eliminar estils.",
+	'swal_overwrite_preset_title' => "Sobreescriure preset?",
+	'swal_overwrite_preset_text' => "Ja existeix un preset anomenat '{name}'. Vols reemplaçar-lo amb la configuració actual?",
+	'btn_sobrescribir' => "Sobreescriure",
+	'btn_title_rename_preset' => "Reanomenar preset seleccionat",
+	'swal_rename_preset_title' => "Reanomenar preset",
+	'btn_renombrar' => "Reanomenar",
+	'swal_rename_preset_dup' => "Ja existeix un altre preset anomenat '{name}'.",
+	'swal_preset_renamed' => "Preset reanomenat",
 
     // ==============================================================================
     // 03. ETIQUETAS, TEXTOS DESCRIPTIVOS Y PLACEHOLDERS

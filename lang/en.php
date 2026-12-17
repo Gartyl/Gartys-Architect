@@ -177,6 +177,14 @@ return [
 	'swal_restore_estilos_text' => "Missing built-in styles will be re-imported without overwriting your current ones.",
 	'msg_estilos_restaurados' => "Styles restored",
 	'err_solo_admin_borrar_estilo' => "Only administrators can delete styles.",
+	'swal_overwrite_preset_title' => "Overwrite preset?",
+	'swal_overwrite_preset_text' => "A preset named '{name}' already exists. Do you want to replace it with the current configuration?",
+	'btn_sobrescribir' => "Overwrite",
+	'btn_title_rename_preset' => "Rename selected preset",
+	'swal_rename_preset_title' => "Rename preset",
+	'btn_renombrar' => "Rename",
+	'swal_rename_preset_dup' => "Another preset named '{name}' already exists.",
+	'swal_preset_renamed' => "Preset renamed",
 
     // ==============================================================================
     // 03. ETIQUETAS, TEXTOS DESCRIPTIVOS Y PLACEHOLDERS
