@@ -512,13 +512,17 @@ async function abrirModalGaleria(page = 1) {
 
                 if (isMp4Webm) {
                     mediaContent = `
-                        <div class="d-flex flex-column align-items-center justify-content-center bg-dark text-info border border-secondary rounded shadow-sm position-relative overflow-hidden" style="height:100px; width:100%;">
+                        <div class="position-relative bg-dark border border-secondary rounded shadow-sm overflow-hidden" style="height:100px; width:100%;">
                             ${mergeChk}
-                            <span class="badge bg-secondary position-absolute top-0 end-0 m-1" style="cursor:pointer; z-index: 10;" onclick="event.stopPropagation(); if(typeof abrirVisor === 'function') abrirVisor('galeria/${img.imagen_path}')"><i class="bi bi-play-fill fs-6"></i></span>
-                            <div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center" style="cursor:pointer;" onclick="usarImagenDeGaleria('galeria/${img.imagen_path}')">
-                                <i class="bi bi-camera-reels fs-2 mb-1"></i>
-                                <small class="text-white text-truncate w-100 px-2 text-center" style="font-size: 0.65rem;">${img.imagen_path}</small>
-                            </div>
+                            <span class="badge bg-dark bg-opacity-75 border border-secondary position-absolute top-0 end-0 m-1" style="cursor:pointer; z-index: 10;" onclick="event.stopPropagation(); if(typeof abrirVisor === 'function') abrirVisor('galeria/${img.imagen_path}')" title="Ver vídeo"><i class="bi bi-play-fill fs-6 text-info"></i></span>
+                            <video src="galeria/${img.imagen_path}#t=0.1"
+                                   title="${img.imagen_path}"
+                                   class="w-100 h-100 d-block"
+                                   style="cursor:pointer; object-fit:cover; background:#000;"
+                                   muted loop playsinline preload="metadata"
+                                   onmouseenter="this.play().catch(()=>{})"
+                                   onmouseleave="this.pause()"
+                                   onclick="usarImagenDeGaleria('galeria/${img.imagen_path}')"></video>
                         </div>`;
                 } else if (isAudio) {
                     mediaContent = `
