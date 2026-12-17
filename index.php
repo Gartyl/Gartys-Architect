@@ -145,6 +145,7 @@
 <?php include 'includes/modals/modal_wildcards.php'; ?>
 <?php include 'includes/modals/modal_embeddings.php'; ?>
 <?php include 'includes/modals/modal_cast.php'; ?>
+<?php include 'includes/modals/modal_estilos.php'; ?>
 <?php include 'includes/modals/modal_storyboard.php'; ?>
 <?php include 'includes/modals/modal_gestmodel.php'; ?>
 <?php include 'includes/modals/modal_videomerge.php'; ?>
@@ -209,7 +210,8 @@
 <script src="assets/js/storyboard.js?v=<?php echo filemtime('assets/js/storyboard.js'); ?>"></script>
 <script src="assets/js/herramientas.js?v=<?php echo filemtime('assets/js/herramientas.js'); ?>"></script>
 <script src="assets/js/audio.js?v=<?php echo filemtime('assets/js/audio.js'); ?>"></script>
-<script src="assets/js/presets_personales.js?v=<?php echo filemtime('assets/js/presets_personales.js'); ?>"></script> 
+<script src="assets/js/presets_personales.js?v=<?php echo filemtime('assets/js/presets_personales.js'); ?>"></script>
+<script src="assets/js/estilos.js?v=<?php echo filemtime('assets/js/estilos.js'); ?>"></script> 
 <script src="assets/js/motor.js?v=<?php echo filemtime('assets/js/motor.js'); ?>"></script>
 <script src="assets/js/cast.js?v=<?php echo filemtime('assets/js/cast.js'); ?>"></script>
 

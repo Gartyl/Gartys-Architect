@@ -21,6 +21,9 @@ async function loadPersonalPresetsList() {
                 selector.appendChild(opt);
             }
         }
+        if (typeof window.syncPersonalPresetCombobox === 'function') {
+            window.syncPersonalPresetCombobox();
+        }
     } catch (error) {
         console.error(GartyLang.log_err_load_presets, error);
         const selector = document.getElementById('personalPresetSelector');

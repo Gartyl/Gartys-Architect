@@ -5082,39 +5082,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     resetChat(); 
     updateUIForSelector(document.getElementById('selector').value); 
 
-    if (typeof stylePresets !== 'undefined') { window.stylePresets = stylePresets; } else { window.stylePresets = {}; }
-
-    let presetOptionsGroupedHtml = '<option value="">' + GartyLang.opt_no_style + '</option>';
-    if (Object.keys(window.stylePresets).length > 0) {
-        const groups = {};
-        for (const [key, data] of Object.entries(window.stylePresets)) {
-            let groupName = GartyLang.lbl_general_styles; let styleName = data.title || data.name || key;
-            if (key.includes('/')) { const parts = key.split('/'); groupName = parts[0]; styleName = parts.slice(1).join('/'); }
-            if (!groups[groupName]) groups[groupName] = [];
-            groups[groupName].push({ key: key, name: styleName });
-        }
-        const sortedGroups = Object.keys(groups).sort();
-        for (const groupName of sortedGroups) {
-            presetOptionsGroupedHtml += `<optgroup label="${groupName.replace(/_/g, ' ')}">`;
-            groups[groupName].sort((a, b) => a.name.localeCompare(b.name)).forEach(item => { presetOptionsGroupedHtml += `<option value="${item.key}">${item.name}</option>`; });
-            presetOptionsGroupedHtml += `</optgroup>`;
-        }
-    }
-
-    window.addPresetRow = function() {
-        const wrapper = document.getElementById('presetsWrapper'); if (!wrapper) return;
-        const row = document.createElement('div'); row.className = 'd-flex mb-2 preset-row';
-        row.innerHTML = `
-            <select class="form-select border-info preset-selector me-2">${presetOptionsGroupedHtml}</select>
-            <button type="button" class="btn btn-outline-danger btn-sm" onclick="this.closest('.preset-row').remove(); recalculatePrompts();" title="${GartyLang.btn_rmv_style}"><i class="bi bi-x"></i></button>`;
-        wrapper.appendChild(row);
-    };
-
-    const pWrapper = document.getElementById('presetsWrapper');
-    if (pWrapper) {
-        addPresetRow();
-        pWrapper.addEventListener('change', (e) => { if (e.target.classList.contains('preset-selector')) recalculatePrompts(); });
-    }
+    window.stylePresets = window.stylePresets || {};
 
     window.recalculatePrompts = function() {
         if (document.getElementById('promptArea').classList.contains('d-none') || lastGeneratedPrompt.pos === undefined || lastGeneratedPrompt.pos === "") return;
