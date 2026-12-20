@@ -457,15 +457,91 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// 3. MÓDULO: COMPARADOR A/B (INTERCAMBIO NATIVO IMG <-> VIDEO MANTENIENDO ID Y LAYOUT)
+// 3. MÓDULO: COMPARADOR MULTI-ELEMENTO (2-6 IMÁGENES/VÍDEOS, CORTINILLA A/B + CUADRÍCULA SINCRONIZADA)
+const COMP_MAX_ITEMS = 6;
+let compareItems = []; // [{ src, label, isVideo, btn, origHtml, hadBtnSecondary }]
+let compMode = 'split'; // 'split' | 'grid'
+let compIdxA = 0;
+let compIdxB = 1;
+let compSplitPercent = 50;
+let isDraggingSplit = false;
+let compVidSyncRaf = null;
+let compVidSeeking = false;
+
+function _compEscHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[m]));
+}
+
+function _compShortName(src, isVid) {
+    if (!src) return '';
+    if (src.startsWith('data:') || src.startsWith('blob:')) {
+        return isVid ? _vLang('comp_media_video') : _vLang('comp_media_image');
+    }
+    const clean = src.split('?')[0];
+    return decodeURIComponent(clean.split('/').pop() || clean);
+}
+
+function _compFormatTime(sec) {
+    if (!isFinite(sec) || sec < 0) return '00:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function _compRestoreBtn(item) {
+    if (!item || !item.btn) return;
+    item.btn.classList.remove('btn-success', 'text-white');
+    if (item.hadBtnSecondary) item.btn.classList.add('btn-secondary');
+    if (item.origHtml !== undefined) item.btn.innerHTML = item.origHtml;
+}
+
+function _compSyncCardButtons() {
+    compareItems.forEach((item, idx) => {
+        if (!item.btn) return;
+        item.btn.classList.remove('btn-secondary');
+        item.btn.classList.add('btn-success', 'text-white');
+        item.btn.innerHTML = `<span class="fw-bold" style="font-size: 12px; line-height: 1;">${idx + 1}</span>`;
+    });
+}
+
+function _compRenderDock() {
+    const dock = document.getElementById('compareDock');
+    const thumbs = document.getElementById('compareDockThumbs');
+    const countEl = document.getElementById('compareDockCount');
+    const btnSplit = document.getElementById('btnDockOpenSplit');
+    const btnGrid = document.getElementById('btnDockOpenGrid');
+    if (!dock || !thumbs) return;
+
+    if (compareItems.length === 0) {
+        dock.classList.add('d-none');
+        thumbs.innerHTML = '';
+        return;
+    }
+
+    dock.classList.remove('d-none');
+    if (countEl) countEl.textContent = String(compareItems.length);
+    const canOpen = compareItems.length >= 2;
+    if (btnSplit) btnSplit.disabled = !canOpen;
+    if (btnGrid) btnGrid.disabled = !canOpen;
+
+    thumbs.innerHTML = compareItems.map((item, idx) => {
+        const media = item.isVideo
+            ? `<video src="${_compEscHtml(item.src)}#t=0.1" muted playsinline preload="metadata"></video>`
+            : `<img src="${_compEscHtml(item.src)}" alt="">`;
+        return `
+            <div class="comp-dock-thumb" title="${_compEscHtml(item.label)}">
+                ${media}
+                <span class="comp-dock-num">${idx + 1}</span>
+                <button type="button" class="comp-dock-del" onclick="quitarDeComparador(${idx})" title="${_compEscHtml(_vLang('comp_dock_remove'))}">&times;</button>
+            </div>`;
+    }).join('');
+}
+
 function prepararElementoComparador(id, src) {
     let el = document.getElementById(id);
     if (!el) return null;
-
-    // Guardamos el estilo original exacto de modal_compare.php la primera vez
-    if (el.dataset.baseStyle === undefined) {
-        el.dataset.baseStyle = el.getAttribute('style') || '';
-    }
 
     const isVid = esRutaVideo(src);
     const neededTag = isVid ? 'VIDEO' : 'IMG';
@@ -473,14 +549,13 @@ function prepararElementoComparador(id, src) {
     if (el.tagName !== neededTag) {
         const nuevo = document.createElement(neededTag);
         nuevo.id = el.id;
-        nuevo.className = el.className;
-        nuevo.setAttribute('style', el.dataset.baseStyle);
-        nuevo.dataset.baseStyle = el.dataset.baseStyle;
+        nuevo.className = 'comp-media';
         nuevo.draggable = false;
         el.replaceWith(nuevo);
         el = nuevo;
     } else {
-        el.setAttribute('style', el.dataset.baseStyle);
+        el.className = 'comp-media';
+        el.draggable = false;
     }
 
     if (isVid) {
@@ -493,142 +568,479 @@ function prepararElementoComparador(id, src) {
     } else {
         el.src = src;
     }
-
     return el;
 }
 
-window.prepararComparacion = function(imgSrc, btnElement) {
-    if (!compareImageA) {
-        compareImageA = imgSrc;
-        compareBtnA = btnElement;
+function _compGetActiveVideos() {
+    const scope = compMode === 'grid'
+        ? document.getElementById('compareGridView')
+        : document.getElementById('compareSplitView');
+    if (!scope) return [];
+    return Array.from(scope.querySelectorAll('video')).filter(v => v.getAttribute('src'));
+}
 
-        btnElement.classList.replace('btn-secondary', 'btn-success');
-        btnElement.innerHTML = '<i class="bi bi-check2"></i>';
+function _compStopVideoSyncLoop() {
+    if (compVidSyncRaf) {
+        cancelAnimationFrame(compVidSyncRaf);
+        compVidSyncRaf = null;
+    }
+}
 
-        const swalTheme = typeof SwalDark !== 'undefined' ? SwalDark : Swal;
-        const textoAviso = (typeof GartyLang !== 'undefined')
-            ? (GartyLang.swal_img_a_mem || GartyLang.swal_compare_a_mem || 'Imagen A memorizada')
-            : 'Imagen A memorizada';
+function _compUpdateVideoBarState() {
+    const bar = document.getElementById('compareVideoBar');
+    if (!bar) return;
+    const vids = _compGetActiveVideos();
+    if (vids.length === 0) {
+        bar.classList.add('d-none');
+        _compStopVideoSyncLoop();
+        return;
+    }
+    bar.classList.remove('d-none');
+    _compUpdatePlayBtnIcon();
+    _compStartVideoSyncLoop();
+}
 
-        swalTheme.fire({
-            toast: true,
-            position: 'top-end',
-            showConfirmButton: false,
-            timer: 3000,
-            icon: 'info',
-            title: textoAviso
-        });
-    } else {
-        if (compareImageA === imgSrc) {
-            window.cancelarComparacion();
+function _compUpdatePlayBtnIcon() {
+    const btn = document.getElementById('compVidPlayBtn');
+    if (!btn) return;
+    const vids = _compGetActiveVideos();
+    const anyPlaying = vids.some(v => !v.paused && !v.ended);
+    btn.innerHTML = anyPlaying ? '<i class="bi bi-pause-fill"></i>' : '<i class="bi bi-play-fill"></i>';
+}
+
+function _compStartVideoSyncLoop() {
+    _compStopVideoSyncLoop();
+    const seek = document.getElementById('compVidSeek');
+    const lbl = document.getElementById('compVidTimeLabel');
+
+    const tick = () => {
+        const modalComp = document.getElementById('modalComparador');
+        if (!modalComp || !modalComp.classList.contains('show')) {
+            _compStopVideoSyncLoop();
             return;
         }
-
-        const elA = prepararElementoComparador('compareImgA', compareImageA);
-        const elB = prepararElementoComparador('compareImgB', imgSrc);
-
-        // Reset de Pan & Zoom del comparador
-        compScale = 1; compPanX = 0; compPanY = 0;
-        if (elA) elA.style.transform = `translate(0px, 0px) scale(1)`;
-        if (elB) elB.style.transform = `translate(0px, 0px) scale(1)`;
-
-        const slider = document.getElementById('compareSlider');
-        if (slider) slider.value = 50;
-        window.updateSliderPos(50);
-
-        const modalEl = document.getElementById('modalComparador');
-        if (modalEl && typeof bootstrap !== 'undefined') {
-            const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
-            modal.show();
-
-            // Arrancamos y sincronizamos los vídeos una vez que el modal ya es visible en el DOM
-            setTimeout(() => {
-                if (elA && elA.tagName === 'VIDEO') { elA.currentTime = 0; elA.play().catch(() => {}); }
-                if (elB && elB.tagName === 'VIDEO') { elB.currentTime = 0; elB.play().catch(() => {}); }
-            }, 150);
+        const vids = _compGetActiveVideos();
+        if (vids.length > 0 && !compVidSeeking) {
+            const master = vids.reduce((best, v) => ((v.duration || 0) > (best.duration || 0) ? v : best), vids[0]);
+            const dur = isFinite(master.duration) && master.duration > 0 ? master.duration : 0;
+            const cur = isFinite(master.currentTime) ? master.currentTime : 0;
+            if (seek && dur > 0) seek.value = String(Math.round((cur / dur) * 1000));
+            if (lbl) lbl.textContent = `${_compFormatTime(cur)} / ${_compFormatTime(dur)}`;
         }
+        _compUpdatePlayBtnIcon();
+        compVidSyncRaf = requestAnimationFrame(tick);
+    };
+    compVidSyncRaf = requestAnimationFrame(tick);
+}
 
-        window.cancelarComparacion();
-    }
+window.toggleCompareVideosPlay = function() {
+    const vids = _compGetActiveVideos();
+    if (!vids.length) return;
+    const anyPlaying = vids.some(v => !v.paused && !v.ended);
+    vids.forEach(v => {
+        if (anyPlaying) v.pause();
+        else v.play().catch(() => {});
+    });
+    _compUpdatePlayBtnIcon();
 };
 
-window.cancelarComparacion = function() {
-    if (compareBtnA) {
-        compareBtnA.classList.replace('btn-success', 'btn-secondary');
-        compareBtnA.innerHTML = '<i class="bi bi-symmetry-vertical"></i>';
-    }
-    compareImageA = null;
-    compareBtnA = null;
+window.restartCompareVideos = function() {
+    const vids = _compGetActiveVideos();
+    vids.forEach(v => {
+        try { v.currentTime = 0; } catch (e) {}
+        v.play().catch(() => {});
+    });
+    _compUpdatePlayBtnIcon();
+};
+
+window.stepCompareVideos = function(dir) {
+    const vids = _compGetActiveVideos();
+    if (!vids.length) return;
+    const step = (1 / 24) * dir;
+    vids.forEach(v => {
+        v.pause();
+        const dur = isFinite(v.duration) ? v.duration : 9999;
+        const target = Math.min(Math.max(0, (v.currentTime || 0) + step), Math.max(0, dur - 0.001));
+        try { v.currentTime = target; } catch (e) {}
+    });
+    _compUpdatePlayBtnIcon();
+};
+
+function _compApplyTransform() {
+    const scope = compMode === 'grid'
+        ? document.getElementById('compareGridView')
+        : document.getElementById('compareSplitView');
+    if (!scope) return;
+    scope.querySelectorAll('.comp-transform-layer').forEach(layer => {
+        layer.style.transform = `translate(${compPanX}px, ${compPanY}px) scale(${compScale})`;
+    });
+    const zoomLbl = document.getElementById('compZoomLabel');
+    if (zoomLbl) zoomLbl.textContent = `${Math.round(compScale * 100)}%`;
+}
+
+window.resetComparadorVista = function() {
+    compScale = 1;
+    compPanX = 0;
+    compPanY = 0;
+    _compApplyTransform();
+};
+
+function _compZoomAt(factor, clientX, clientY, viewportEl) {
+    const vp = viewportEl || (compMode === 'grid'
+        ? document.querySelector('#compareGridView .comp-grid-cell')
+        : document.getElementById('compareSplitView'));
+    if (!vp) return;
+    const rect = vp.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const mx = (typeof clientX === 'number') ? (clientX - rect.left) : rect.width / 2;
+    const my = (typeof clientY === 'number') ? (clientY - rect.top) : rect.height / 2;
+
+    const ix = (mx - compPanX) / compScale;
+    const iy = (my - compPanY) / compScale;
+    const nextScale = Math.min(Math.max(0.5, compScale * factor), 8);
+
+    compPanX = mx - ix * nextScale;
+    compPanY = my - iy * nextScale;
+    compScale = nextScale;
+    _compApplyTransform();
+}
+
+window.zoomComparadorBoton = function(factor) {
+    _compZoomAt(factor);
 };
 
 window.updateSliderPos = function(percent) {
-    const imgA = document.getElementById('compareImgA');
+    const p = Math.min(Math.max(0, Number(percent)), 100);
+    compSplitPercent = p;
+    const layerA = document.getElementById('compareLayerA');
     const line = document.getElementById('compareLine');
-    if (imgA) imgA.style.clipPath = `polygon(0 0, ${percent}% 0, ${percent}% 100%, 0 100%)`;
-    if (line) line.style.left = `${percent}%`;
+    if (layerA) layerA.style.clipPath = `inset(0 ${100 - p}% 0 0)`;
+    if (line) line.style.left = `${p}%`;
 };
 
-// Eventos de limpieza y PAN/ZOOM para el modal comparador
+function _compRenderSlotSelectors() {
+    const wrapA = document.getElementById('compSlotBtnsA');
+    const wrapB = document.getElementById('compSlotBtnsB');
+    if (!wrapA || !wrapB) return;
+
+    wrapA.innerHTML = compareItems.map((item, i) => `
+        <button type="button" class="btn ${i === compIdxA ? 'btn-primary' : 'btn-outline-secondary text-light'}"
+                onclick="setCompareSlot('A', ${i})" title="${_compEscHtml(item.label)}">${i + 1}</button>
+    `).join('');
+
+    wrapB.innerHTML = compareItems.map((item, i) => `
+        <button type="button" class="btn ${i === compIdxB ? 'btn-success' : 'btn-outline-secondary text-light'}"
+                onclick="setCompareSlot('B', ${i})" title="${_compEscHtml(item.label)}">${i + 1}</button>
+    `).join('');
+}
+
+function _compRenderSplitView() {
+    if (compareItems.length < 2) return;
+    if (compIdxA >= compareItems.length) compIdxA = 0;
+    if (compIdxB >= compareItems.length || compIdxB === compIdxA) {
+        compIdxB = (compIdxA + 1) % compareItems.length;
+    }
+
+    const itemA = compareItems[compIdxA];
+    const itemB = compareItems[compIdxB];
+    const elA = prepararElementoComparador('compareImgA', itemA.src);
+    const elB = prepararElementoComparador('compareImgB', itemB.src);
+
+    const badgeA = document.querySelector('#compareBadgeA .comp-badge-name');
+    const badgeB = document.querySelector('#compareBadgeB .comp-badge-name');
+    if (badgeA) badgeA.textContent = `${compIdxA + 1} · ${itemA.label}`;
+    if (badgeB) badgeB.textContent = `${compIdxB + 1} · ${itemB.label}`;
+
+    _compRenderSlotSelectors();
+    window.updateSliderPos(compSplitPercent);
+    _compApplyTransform();
+
+    setTimeout(() => {
+        if (elA && elA.tagName === 'VIDEO') { try { elA.currentTime = 0; } catch (e) {} elA.play().catch(() => {}); }
+        if (elB && elB.tagName === 'VIDEO') { try { elB.currentTime = 0; } catch (e) {} elB.play().catch(() => {}); }
+        _compUpdateVideoBarState();
+    }, 120);
+}
+
+function _compRenderGridView() {
+    const grid = document.getElementById('compareGridView');
+    if (!grid) return;
+
+    const n = compareItems.length;
+    const cols = n <= 2 ? 2 : (n === 4 ? 2 : 3);
+    const rows = n <= 3 ? 1 : 2;
+    grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    grid.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+
+    grid.innerHTML = compareItems.map((item, idx) => {
+        const media = item.isVideo
+            ? `<video src="${_compEscHtml(item.src)}" class="comp-media" muted loop autoplay playsinline draggable="false"></video>`
+            : `<img src="${_compEscHtml(item.src)}" class="comp-media" draggable="false" alt="">`;
+        return `
+            <div class="comp-grid-cell" data-comp-idx="${idx}">
+                <div class="comp-label-badge text-truncate" style="left: 8px; top: 8px; max-width: calc(100% - 16px);">
+                    <span class="badge bg-info text-dark me-1">${idx + 1}</span>${_compEscHtml(item.label)}
+                </div>
+                <div class="comp-transform-layer">
+                    ${media}
+                </div>
+            </div>`;
+    }).join('');
+
+    const countBadge = document.getElementById('compGridCountBadge');
+    if (countBadge) countBadge.textContent = _vLang('comp_grid_items').replace('{n}', n);
+
+    _compApplyTransform();
+
+    setTimeout(() => {
+        grid.querySelectorAll('video').forEach(v => {
+            try { v.currentTime = 0; } catch (e) {}
+            v.play().catch(() => {});
+        });
+        _compUpdateVideoBarState();
+    }, 120);
+}
+
+function _compPauseAllModalVideos() {
+    _compStopVideoSyncLoop();
+    const modalComp = document.getElementById('modalComparador');
+    if (!modalComp) return;
+    modalComp.querySelectorAll('video').forEach(v => {
+        v.pause();
+    });
+}
+
+window.setCompareMode = function(mode) {
+    if (compareItems.length < 2) return;
+    _compPauseAllModalVideos();
+    compMode = (mode === 'grid') ? 'grid' : 'split';
+
+    const splitView = document.getElementById('compareSplitView');
+    const gridView = document.getElementById('compareGridView');
+    const splitFooter = document.getElementById('compareSplitFooter');
+    const gridFooter = document.getElementById('compareGridFooter');
+    const btnSplit = document.getElementById('btnCompModeSplit');
+    const btnGrid = document.getElementById('btnCompModeGrid');
+
+    const isSplit = compMode === 'split';
+    if (splitView) splitView.classList.toggle('d-none', !isSplit);
+    if (gridView) gridView.classList.toggle('d-none', isSplit);
+    if (splitFooter) splitFooter.classList.toggle('d-none', !isSplit);
+    if (gridFooter) gridFooter.classList.toggle('d-none', isSplit);
+
+    if (btnSplit) btnSplit.className = isSplit ? 'btn btn-info text-dark fw-semibold' : 'btn btn-outline-info';
+    if (btnGrid) btnGrid.className = !isSplit ? 'btn btn-info text-dark fw-semibold' : 'btn btn-outline-info';
+
+    window.resetComparadorVista();
+    if (isSplit) _compRenderSplitView();
+    else _compRenderGridView();
+};
+
+window.setCompareSlot = function(slot, idx) {
+    if (idx < 0 || idx >= compareItems.length) return;
+    if (slot === 'A') {
+        if (idx === compIdxB) compIdxB = compIdxA;
+        compIdxA = idx;
+    } else {
+        if (idx === compIdxA) compIdxA = compIdxB;
+        compIdxB = idx;
+    }
+    _compRenderSplitView();
+};
+
+window.swapCompareAB = function() {
+    const tmp = compIdxA;
+    compIdxA = compIdxB;
+    compIdxB = tmp;
+    _compRenderSplitView();
+};
+
+window.abrirComparador = function(mode) {
+    if (compareItems.length < 2) return;
+    const modalEl = document.getElementById('modalComparador');
+    if (!modalEl || typeof bootstrap === 'undefined') return;
+
+    const targetMode = mode || (compareItems.length > 2 ? 'grid' : 'split');
+    const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+    modal.show();
+    window.setCompareMode(targetMode);
+};
+
+window.quitarDeComparador = function(idx) {
+    if (idx < 0 || idx >= compareItems.length) return;
+    const [removed] = compareItems.splice(idx, 1);
+    _compRestoreBtn(removed);
+    _compSyncCardButtons();
+    _compRenderDock();
+};
+
+window.prepararComparacion = function(imgSrc, btnElement) {
+    const existingIdx = compareItems.findIndex(item => item.src === imgSrc);
+    if (existingIdx !== -1) {
+        window.quitarDeComparador(existingIdx);
+        return;
+    }
+
+    if (compareItems.length >= COMP_MAX_ITEMS) {
+        const swalTheme = typeof SwalDark !== 'undefined' ? SwalDark : (typeof Swal !== 'undefined' ? Swal : null);
+        if (swalTheme) {
+            swalTheme.fire({
+                toast: true,
+                position: 'top-end',
+                showConfirmButton: false,
+                timer: 2200,
+                icon: 'warning',
+                title: _vLang('comp_max_items').replace('{n}', COMP_MAX_ITEMS)
+            });
+        }
+        return;
+    }
+
+    const isVid = esRutaVideo(imgSrc);
+    compareItems.push({
+        src: imgSrc,
+        label: _compShortName(imgSrc, isVid),
+        isVideo: isVid,
+        btn: btnElement || null,
+        origHtml: btnElement ? btnElement.innerHTML : undefined,
+        hadBtnSecondary: btnElement ? btnElement.classList.contains('btn-secondary') : false
+    });
+
+    _compSyncCardButtons();
+    _compRenderDock();
+};
+
+window.cancelarComparacion = function() {
+    compareItems.forEach(_compRestoreBtn);
+    compareItems = [];
+    compIdxA = 0;
+    compIdxB = 1;
+    _compRenderDock();
+};
+
+// Eventos de PAN / ZOOM / CORTINILLA y VÍDEO del comparador
 document.addEventListener('DOMContentLoaded', () => {
     const modalComp = document.getElementById('modalComparador');
-    if (modalComp) {
-        modalComp.addEventListener('hidden.bs.modal', () => {
-            window.cancelarComparacion();
-            ['compareImgA', 'compareImgB'].forEach(id => {
-                const el = document.getElementById(id);
-                if (el && el.tagName === 'VIDEO') {
-                    el.pause();
-                    el.removeAttribute('src');
-                    el.load();
-                }
-            });
+    if (!modalComp) return;
+
+    const stage = document.getElementById('compareStageBody');
+    const splitView = document.getElementById('compareSplitView');
+    const splitHandle = document.getElementById('compareLine');
+    const seekInput = document.getElementById('compVidSeek');
+
+    modalComp.addEventListener('hidden.bs.modal', () => {
+        _compPauseAllModalVideos();
+        ['compareImgA', 'compareImgB'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el && el.tagName === 'VIDEO') {
+                el.removeAttribute('src');
+                el.load();
+            }
         });
+        const grid = document.getElementById('compareGridView');
+        if (grid) grid.innerHTML = '';
+    });
 
-        // Rueda del ratón para Zoom simultáneo
-        modalComp.addEventListener('wheel', (e) => {
-            const imgA = document.getElementById('compareImgA');
-            const imgB = document.getElementById('compareImgB');
-            if (!imgA || !imgB) return;
+    // Arrastre exclusivo de la cortinilla central
+    if (splitHandle) {
+        const startSplitDrag = (e) => {
             e.preventDefault();
-            compScale += e.deltaY * -0.002;
-            compScale = Math.min(Math.max(0.5, compScale), 6);
-            imgA.style.transform = `translate(${compPanX}px, ${compPanY}px) scale(${compScale})`;
-            imgB.style.transform = `translate(${compPanX}px, ${compPanY}px) scale(${compScale})`;
-        }, {passive: false});
+            e.stopPropagation();
+            isDraggingSplit = true;
+            splitHandle.classList.add('is-dragging');
+        };
+        splitHandle.addEventListener('mousedown', startSplitDrag);
+        splitHandle.addEventListener('touchstart', startSplitDrag, { passive: false });
+    }
 
-        // Clic y Arrastrar para Desplazamiento (Pan)
-        modalComp.addEventListener('mousedown', (e) => {
-            if (e.target.id === 'compareSlider' || e.target.closest('button, input, .btn-close, .modal-header')) return;
+    // Rueda del ratón: zoom centrado en el puntero (cortinilla o celda activa)
+    if (stage) {
+        stage.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const vp = compMode === 'grid'
+                ? (e.target.closest('.comp-grid-cell') || document.querySelector('#compareGridView .comp-grid-cell'))
+                : splitView;
+            const factor = e.deltaY < 0 ? 1.15 : (1 / 1.15);
+            _compZoomAt(factor, e.clientX, e.clientY, vp);
+        }, { passive: false });
+
+        // Clic izquierdo y arrastre para Pan en cualquier punto libre de la imagen
+        stage.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            if (e.target.closest('#compareLine, button, input')) return;
             e.preventDefault();
             isCompPanning = true;
             startCompX = e.clientX - compPanX;
             startCompY = e.clientY - compPanY;
-            modalComp.style.cursor = 'grabbing';
+            const vp = compMode === 'grid' ? e.target.closest('.comp-grid-cell') : splitView;
+            if (vp) vp.classList.add('is-panning');
         });
 
-        window.addEventListener('mouseup', () => {
+        // Doble clic: volver a 100%
+        stage.addEventListener('dblclick', (e) => {
+            if (e.target.closest('#compareLine, button, input')) return;
+            window.resetComparadorVista();
+        });
+    }
+
+    window.addEventListener('mousemove', (e) => {
+        if (isDraggingSplit && splitView) {
+            const rect = splitView.getBoundingClientRect();
+            if (rect.width > 0) {
+                const pct = ((e.clientX - rect.left) / rect.width) * 100;
+                window.updateSliderPos(pct);
+            }
+            return;
+        }
+        if (!isCompPanning) return;
+        compPanX = e.clientX - startCompX;
+        compPanY = e.clientY - startCompY;
+        _compApplyTransform();
+    });
+
+    window.addEventListener('touchmove', (e) => {
+        if (!isDraggingSplit || !splitView || !e.touches.length) return;
+        const rect = splitView.getBoundingClientRect();
+        if (rect.width > 0) {
+            const pct = ((e.touches[0].clientX - rect.left) / rect.width) * 100;
+            window.updateSliderPos(pct);
+        }
+    }, { passive: true });
+
+    const endAllDrags = () => {
+        if (isDraggingSplit) {
+            isDraggingSplit = false;
+            if (splitHandle) splitHandle.classList.remove('is-dragging');
+        }
+        if (isCompPanning) {
             isCompPanning = false;
-            if (modalComp) modalComp.style.cursor = 'default';
-        });
+            modalComp.querySelectorAll('.is-panning').forEach(el => el.classList.remove('is-panning'));
+        }
+    };
+    window.addEventListener('mouseup', endAllDrags);
+    window.addEventListener('touchend', endAllDrags);
 
-        window.addEventListener('mousemove', (e) => {
-            if (!isCompPanning) return;
-            const imgA = document.getElementById('compareImgA');
-            const imgB = document.getElementById('compareImgB');
-            if (!imgA || !imgB) return;
-            compPanX = e.clientX - startCompX;
-            compPanY = e.clientY - startCompY;
-            imgA.style.transform = `translate(${compPanX}px, ${compPanY}px) scale(${compScale})`;
-            imgB.style.transform = `translate(${compPanX}px, ${compPanY}px) scale(${compScale})`;
-        });
-
-        // Doble clic para resetear la vista rápidamente
-        modalComp.addEventListener('dblclick', () => {
-            compScale = 1; compPanX = 0; compPanY = 0;
-            const imgA = document.getElementById('compareImgA');
-            const imgB = document.getElementById('compareImgB');
-            if (imgA) imgA.style.transform = `translate(0px, 0px) scale(1)`;
-            if (imgB) imgB.style.transform = `translate(0px, 0px) scale(1)`;
+    // Barra de tiempo sincronizada para vídeos
+    if (seekInput) {
+        seekInput.addEventListener('mousedown', () => { compVidSeeking = true; });
+        seekInput.addEventListener('touchstart', () => { compVidSeeking = true; }, { passive: true });
+        const finishSeek = () => { compVidSeeking = false; };
+        seekInput.addEventListener('mouseup', finishSeek);
+        seekInput.addEventListener('touchend', finishSeek);
+        seekInput.addEventListener('input', () => {
+            const vids = _compGetActiveVideos();
+            if (!vids.length) return;
+            const ratio = Number(seekInput.value) / 1000;
+            const master = vids.reduce((best, v) => ((v.duration || 0) > (best.duration || 0) ? v : best), vids[0]);
+            const maxDur = isFinite(master.duration) ? master.duration : 0;
+            const target = ratio * maxDur;
+            vids.forEach(v => {
+                const d = isFinite(v.duration) ? v.duration : target;
+                try { v.currentTime = Math.min(target, Math.max(0, d - 0.001)); } catch (e) {}
+            });
+            const lbl = document.getElementById('compVidTimeLabel');
+            if (lbl) lbl.textContent = `${_compFormatTime(target)} / ${_compFormatTime(maxDur)}`;
         });
     }
 });

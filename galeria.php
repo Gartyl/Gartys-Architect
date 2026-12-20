@@ -122,16 +122,11 @@ function getIconoModelo($modelo) {
     </script>
     
 <?php include __DIR__ . '/includes/modals/modal_viewer.php'; ?>
-
 <?php include __DIR__ . '/includes/modals/modal_compare.php'; ?>
 
     <script src="assets/js/visor.js?v=<?php echo time(); ?>" defer></script>
     <script src="assets/js/scripts.js?v=<?php echo time(); ?>" defer></script>
-
-<?php include __DIR__ . '/includes/modals/modal_compare.php'; ?>
-
-    <script src="assets/js/visor.js" defer></script>
-    <script src="assets/js/scripts.js" defer></script>
+	
 </head>
 <body class="bg-darker">
 
@@ -219,10 +214,16 @@ function getIconoModelo($modelo) {
                     </div>
 
                     <div class="cluster-btns-fab">
+                        <?php if (!in_array($ext, ['wav', 'mp3', 'flac', 'ogg'], true)): ?>
+                        <a href="javascript:void(0)" onclick="prepararComparacion('galeria/<?php echo htmlspecialchars($img['imagen_path'], ENT_QUOTES, 'UTF-8'); ?>', this)" class="btn-fab btn-compare-fab" title="<?= __('tit_compare') ?>">
+                            <i class="bi bi-symmetry-vertical"></i>
+                        </a>
+                        <?php endif; ?>
+
                         <a href="index.php?reutilizar=<?php echo $img['id']; ?>" class="btn-fab btn-reutilizar-fab" title="<?= __('btn_reutilizar') ?>">
                             <i class="bi bi-magic"></i>
                         </a>
-                        
+
                         <?php if ((int)$user_id === (int)$img['user_id'] || $is_admin): ?>
                             <button class="btn-fab btn-remove-fab" onclick="quitarGaleria(<?php echo $img['id']; ?>, this)" title="<?= __('btn_retirar') ?>">
                                 <i class="bi bi-eye-slash-fill"></i>

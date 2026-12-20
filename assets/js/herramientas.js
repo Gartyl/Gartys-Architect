@@ -514,7 +514,7 @@ async function abrirModalGaleria(page = 1) {
                     mediaContent = `
                         <div class="position-relative bg-dark border border-secondary rounded shadow-sm overflow-hidden" style="height:100px; width:100%;">
                             ${mergeChk}
-                            <span class="badge bg-dark bg-opacity-75 border border-secondary position-absolute top-0 end-0 m-1" style="cursor:pointer; z-index: 10;" onclick="event.stopPropagation(); if(typeof abrirVisor === 'function') abrirVisor('galeria/${img.imagen_path}')" title="Ver vídeo"><i class="bi bi-play-fill fs-6 text-info"></i></span>
+                            <span class="badge bg-dark bg-opacity-75 border border-secondary position-absolute top-0 end-0 m-1" style="cursor:pointer; z-index: 10;" onclick="event.stopPropagation(); if(typeof abrirVisor === 'function') abrirVisor('galeria/${img.imagen_path}')" title="${GartyLang.comp_media_video || ''}"><i class="bi bi-play-fill fs-6 text-info"></i></span>
                             <video src="galeria/${img.imagen_path}#t=0.1"
                                    title="${img.imagen_path}"
                                    class="w-100 h-100 d-block"
@@ -998,15 +998,51 @@ if (botonDadoMagico) {
     };
 }
 
-// --- BOTÓN LIMPIAR (En caliente, sin recargar ni cambiar de categoría) ---
+// --- BOTÓN LIMPIAR (Reset completo en caliente sin recargar ni cambiar de categoría) ---
 const clearBtnEl = document.getElementById('clearBtn');
 if (clearBtnEl) {
     clearBtnEl.addEventListener('click', function(event) {
         event.preventDefault();
 
+        const apagarSwitch = (id) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (el.checked) {
+                el.checked = false;
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        };
+
+        const fijarSwitch = (id, estado) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (el.checked !== estado) {
+                el.checked = estado;
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        };
+
+        const resetValor = (id, valor) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const nuevo = String(valor);
+            if (el.value !== nuevo) {
+                el.value = nuevo;
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        };
+
+        // 1. Proteger la cola activa y la vista previa en vivo si hay renders en marcha
+        const hayColaActiva = Boolean(window.activeRadars && Object.keys(window.activeRadars).length > 0);
+        const livePrev = hayColaActiva ? document.getElementById('livePreviewContainer') : null;
+        const btnDirecto = document.getElementById('gpuDirectBtn');
+        const btnSnap = (hayColaActiva && btnDirecto)
+            ? { html: btnDirecto.innerHTML, disabled: btnDirecto.disabled }
+            : null;
+
+        // 2. Textos y negativo manual
         const desc = document.getElementById('descripcion');
         if (desc) desc.value = '';
-
         const descContent = document.getElementById('descriptionContent');
         if (descContent) descContent.innerText = '';
 
@@ -1016,11 +1052,122 @@ if (clearBtnEl) {
             if (typeof toggleManualNegative === 'function') toggleManualNegative(false);
         }
 
-        const hayColaActiva = Boolean(window.activeRadars && Object.keys(window.activeRadars).length > 0);
-        const livePrev = hayColaActiva ? document.getElementById('livePreviewContainer') : null;
-        const btnDirecto = document.getElementById('gpuDirectBtn');
-        const btnSnap = (hayColaActiva && btnDirecto) ? { html: btnDirecto.innerHTML, disabled: btnDirecto.disabled } : null;
+        // 3. Vaciar bandejas de medios, máscara y archivos auxiliares (incl. cara de ReActor)
+        if (typeof window.clearUploadData === 'function') window.clearUploadData(false);
+        if (typeof window.clearMask === 'function') window.clearMask(false);
+        if (typeof window.resetOutpaintInputs === 'function') window.resetOutpaintInputs();
+        if (typeof clearFace === 'function') clearFace();
+        if (typeof clearControlNet === 'function') clearControlNet();
+        if (typeof clearIpAdapter === 'function') clearIpAdapter();
+        if (typeof window.clearIcLightBg === 'function') window.clearIcLightBg();
+        if (typeof window.clearRembgBg === 'function') window.clearRembgBg();
+        if (typeof window.clearEndFrame === 'function') window.clearEndFrame();
+        if (typeof clearVideoUpload === 'function') clearVideoUpload();
+        if (typeof clearAudio === 'function') clearAudio();
+        if (typeof clearAudioModule === 'function') clearAudioModule();
 
+        [
+            'batchFolderInput', 'imageInput', 'audioInput', 'audioRefInput',
+            'cnInput', 'ipaInput', 'faceInput', 'iclight_bg_input', 'rembg_bg_input'
+        ].forEach(id => {
+            const inp = document.getElementById(id);
+            if (inp) inp.value = '';
+        });
+
+        // 4. Estilos activos y Preset Personal seleccionado
+        if (typeof window.limpiarEstilosSeleccionados === 'function') {
+            window.limpiarEstilosSeleccionados();
+        }
+        const presetSel = document.getElementById('personalPresetSelector');
+        if (presetSel) {
+            presetSel.value = '';
+            if (typeof window.syncPersonalPresetCombobox === 'function') {
+                window.syncPersonalPresetCombobox();
+            }
+        }
+
+        // 5. Descargar LoRAs y RefMods
+        const lorasWrap = document.getElementById('lorasWrapper');
+        if (lorasWrap) lorasWrap.innerHTML = '';
+        apagarSwitch('loraToggle');
+        const loraUI = document.getElementById('loraUI');
+        if (loraUI) loraUI.classList.add('d-none');
+
+        const rmWrap = document.getElementById('refmodsWrapper');
+        if (rmWrap) rmWrap.innerHTML = '';
+        apagarSwitch('refmodToggle');
+        const rmUI = document.getElementById('refmodUI');
+        if (rmUI) rmUI.classList.add('d-none');
+        resetValor('refmodRetention', '1.0');
+
+        // 6. Desactivar interruptores de módulos auxiliares
+        //    Se dejan intactos #selector, #modelSelector, #modoDirectoToggle, #autoTranslateToggle, #engineToggle y #formatToggle
+        const switchesOff = [
+            'adetailer', 'pureAdetailerToggle',
+            'audioToggle', 'wav2lipToggle',
+            'multiInputToggle', 'internetToggle',
+            'controlNetToggle',
+            'toggleDDColor', 'pureDDColorToggle',
+            'iclight_enabled',
+            'editToolsToggle', 'toggleLamaMode',
+            'ipAdapterToggle',
+            'toggleSamplers', 'toggleSchedulers', 'dynThreshToggle', 'videoOptimizeToggle', 'storyboardActiveToggle',
+            'reactorToggle', 'pureFaceSwapToggle', 'reactorFaceBoost',
+            'rembgToggle', 'pureRembgToggle',
+            'hiresToggle', 'pureUpscaleToggle', 'aurasrToggle', 'seedvr2Toggle'
+        ];
+        switchesOff.forEach(apagarSwitch);
+
+        // Subopciones que vuelven activadas por defecto
+        [
+            'ttsRemoveSilence', 'syncAudioVideo',
+            'dwDetectBody', 'dwDetectFace', 'dwDetectHand',
+            'rembg_refine_edges'
+        ].forEach(id => fijarSwitch(id, true));
+
+        // 7. Restaurar sliders y numéricos a sus valores por defecto
+        const valoresDefecto = {
+            adetailerDenoise: 0.4,
+            ttsSpeed: 1.0,
+            sfxSeconds: 5.0,
+            sfxSteps: 100,
+            foleySteps: 50,
+            cnWeight: 1.0,
+            cnStart: 0.0,
+            cnEnd: 1.0,
+            iclight_multiplier: 0.18,
+            brushSize: 40,
+            denoiseSlider: 0.65,
+            maskBlur: 4,
+            outTop: 0,
+            outBottom: 0,
+            outLeft: 0,
+            outRight: 0,
+            ipaWeight: 0.8,
+            ipaNoise: 0.0,
+            ipaStart: 0.0,
+            ipaEnd: 1.0,
+            stepsInput: 30,
+            cfgInput: 5.0,
+            fluxGuidanceInput: 3.5,
+            clipSkipInput: 1,
+            seedInput: -1,
+            shiftInput: '',
+            globalDenoiseSlider: 0.75,
+            vidWidth: 832,
+            vidHeight: 480,
+            videoFramesInput: 33,
+            reactorFidelity: 0.75,
+            reactorVisibility: 1.0,
+            reactorLutStrength: 0.50,
+            reactorGrain: 0.00,
+            rembg_mask_threshold: 0,
+            upscaleFactor: 2.0,
+            upscaleDenoise: 0.25
+        };
+        Object.entries(valoresDefecto).forEach(([id, val]) => resetValor(id, val));
+
+        // 8. Limpiar visor de resultados y paneles del Arquitecto
         if (typeof clearResultsUI === 'function') {
             clearResultsUI();
         }
@@ -1037,6 +1184,16 @@ if (clearBtnEl) {
                 imgRes.querySelector('.row.g-3').appendChild(livePrev);
             }
         }
+
+        // 9. Reaplicar valores recomendados del modelo activo (misma secuencia que modelSel change)
+        if (typeof syncLorasWithSelectedModel === 'function') syncLorasWithSelectedModel();
+        if (typeof syncRefModsWithSelectedModel === 'function') syncRefModsWithSelectedModel();
+        if (typeof sugerirAjustesMotor === 'function') sugerirAjustesMotor();
+        if (typeof window.sincronizarPanelSeedVR2 === 'function') window.sincronizarPanelSeedVR2();
+        resetValor('seedInput', -1);
+
+        // 10. Persistir el estado limpio en preferencias
+        if (typeof savePreferences === 'function') savePreferences();
 
         const isDirect = Boolean(document.getElementById('modoDirectoToggle')?.checked);
         const focusEl = isDirect ? document.getElementById('posContent') : desc;
