@@ -185,6 +185,25 @@ return [
 	'btn_renombrar' => "Reanomenar",
 	'swal_rename_preset_dup' => "Ja existeix un altre preset anomenat '{name}'.",
 	'swal_preset_renamed' => "Preset reanomenat",
+	'comp_mode_split'      => "Cortineta A/B",
+    'comp_mode_grid'       => "Quadrícula",
+    'comp_zoom_out'        => "Allunyar",
+    'comp_zoom_reset'      => "Restablir vista (100%)",
+    'comp_zoom_in'         => "Apropar",
+    'comp_drag_split_hint' => "Arrossega per moure la cortineta",
+    'comp_vid_play_pause'  => "Reproduir / Pausar tots",
+    'comp_vid_restart'     => "Reiniciar al principi",
+    'comp_vid_prev_frame'  => "Fotograma anterior",
+    'comp_vid_next_frame'  => "Fotograma següent",
+    'comp_swap_ab'         => "Intercanviar A i B",
+    'comp_hint_split'      => "Roda: zoom · Arrossegar: moure · Doble clic: 100%",
+    'comp_hint_grid'       => "Zoom i arrossegament sincronitzats en tots els panells · Doble clic: 100%",
+    'comp_dock_clear'      => "Buidar selecció",
+    'comp_media_video'     => "Vídeo",
+    'comp_media_image'     => "Imatge",
+    'comp_dock_remove'     => "Treure",
+    'comp_grid_items'      => "{n} elements",
+    'comp_max_items'       => "Màxim {n} elements al comparador",
 
     // ==============================================================================
     // 03. ETIQUETAS, TEXTOS DESCRIPTIVOS Y PLACEHOLDERS
@@ -1695,6 +1714,13 @@ return [
     'cast_grp_refmods'         => "MiniMax RefMods",
     'cast_tag_refmod'          => "RefMod",
     'cast_hint_multiarch'      => "Pots afegir diversos LoRAs de diferents arquitectures i RefMods de MiniMax; en aplicar el personatge només es carregaran els compatibles amb el model actiu.",
+	'cast_apply_modal_title'  => "Aplicar personatge: {name}",
+    'cast_apply_modal_hint'   => "Preselecció recomanada per al motor actual. Activa o desactiva el que vulguis aplicar:",
+    'cast_apply_btn_confirm'  => "Aplicar selecció",
+    'cast_opt_recommended'    => "Recomanat",
+    'cast_opt_slow_video'     => "Lent en vídeo",
+    'cast_opt_optional'       => "Opcional",
+    'cast_apply_off_note'     => "ReActor i RefMod es desactivaran si queden desmarcats.",
 	
 	// ==============================================================================
     // 17. STORYBOARD MULTI-TRAM

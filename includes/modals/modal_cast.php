@@ -28,7 +28,14 @@ window.CastLang = {
     btn_yes_delete: <?= json_encode(__('btn_yes_delete')) ?>,
     btn_cancelar: <?= json_encode(__('btn_cancelar')) ?>,
     btn_quitar: <?= json_encode(__('btn_quitar')) ?>,
-    swal_err_title: <?= json_encode(__('swal_err_title')) ?>
+    swal_err_title: <?= json_encode(__('swal_err_title')) ?>,
+    cast_apply_modal_title: <?= json_encode(__('cast_apply_modal_title')) ?>,
+    cast_apply_modal_hint: <?= json_encode(__('cast_apply_modal_hint')) ?>,
+    cast_apply_btn_confirm: <?= json_encode(__('cast_apply_btn_confirm')) ?>,
+    cast_opt_recommended: <?= json_encode(__('cast_opt_recommended')) ?>,
+    cast_opt_slow_video: <?= json_encode(__('cast_opt_slow_video')) ?>,
+    cast_opt_optional: <?= json_encode(__('cast_opt_optional')) ?>,
+    cast_apply_off_note: <?= json_encode(__('cast_apply_off_note')) ?>
 };
 </script>
 

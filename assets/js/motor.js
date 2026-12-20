@@ -4134,24 +4134,24 @@ async function runGpu(mode = 'directo') {
             const localDbId = data.historial_id || currentPromptId;
             currentPromptId = localDbId;
 
-            const esImagenUnica = (originalCategory !== '[VIDEO]' && !window.isCurrentTaskVideo && !window.bucleInfinitoActivo && !window.loteBatchActivo);
+            const permiteEncolar = (!window.bucleInfinitoActivo && !window.loteBatchActivo);
 
-            iniciarRadarGpu(data.prompt_id, resDiv, buttonUsed, localDbId, originalCategory, null, esImagenUnica);
+            iniciarRadarGpu(data.prompt_id, resDiv, buttonUsed, localDbId, originalCategory, null, permiteEncolar);
 
-            if (esImagenUnica && buttonUsed) {
+            if (permiteEncolar && buttonUsed) {
                 const enColaBtn = Object.values(window.activeRadars || {}).filter(r => r.btnElement === buttonUsed).length;
-                buttonUsed.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> ${GartyLang.btn_procesando || 'Procesando...'} (${enColaBtn})`;
+                buttonUsed.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> ${GartyLang.btn_procesando || ''} (${enColaBtn})`;
                 setTimeout(() => {
                     if (window.bucleInfinitoActivo || window.loteBatchActivo) return;
                     const pendientesAhora = Object.values(window.activeRadars || {}).filter(r => r.btnElement === buttonUsed).length;
                     if (pendientesAhora > 0) {
-                        const txtEncolar = (typeof GartyLang !== 'undefined' && GartyLang.btn_encolar_render) ? GartyLang.btn_encolar_render : 'Encolar otro';
+                        const txtEncolar = (typeof GartyLang !== 'undefined' && GartyLang.btn_encolar_render) ? GartyLang.btn_encolar_render : '';
                         buttonUsed.innerHTML = `<i class="bi bi-plus-circle me-1"></i> ${txtEncolar} (${pendientesAhora})`;
                         buttonUsed.disabled = false;
                     }
                 }, 1000);
             } else if (!window.bucleInfinitoActivo && !window.loteBatchActivo && buttonUsed) {
-                buttonUsed.innerText = GartyLang.btn_procesando || 'Procesando...';
+                buttonUsed.innerText = GartyLang.btn_procesando || '';
             }
         } else {
             if (!window.activeRadars || Object.keys(window.activeRadars).length === 0) {
@@ -4589,11 +4589,16 @@ window.recolectarImagenGpu = async function(promptId, isPolling = false) {
                             if (window.bucleInfinitoActivo || window.loteBatchActivo) return;
                             const aunSinPendientes = Object.values(window.activeRadars || {}).filter(r => r.btnElement === tarea.btnElement).length === 0;
                             if (!aunSinPendientes) return;
-                            let icon = '<i class="bi bi-lightning-fill"></i> ';
-                            let text = typeof GartyLang !== 'undefined' && GartyLang.btn_renderizar ? GartyLang.btn_renderizar : 'Renderizar';
+                            const esCatVideo = (document.getElementById('selector')?.value === '[VIDEO]');
+                            let icon = esCatVideo ? '<i class="bi bi-film"></i> ' : '<i class="bi bi-lightning-fill"></i> ';
+                            let text = esCatVideo
+                                ? (typeof GartyLang !== 'undefined' && GartyLang.btn_video_directo ? GartyLang.btn_video_directo : '')
+                                : (typeof GartyLang !== 'undefined' && GartyLang.btn_renderizar ? GartyLang.btn_renderizar : '');
                             if (tarea.btnElement.id === 'gpuArquitectoBtn') {
-                                icon = '<i class="bi bi-gpu-card"></i> ';
-                                text = typeof GartyLang !== 'undefined' && GartyLang.btn_rendprompt ? GartyLang.btn_rendprompt : 'Arquitecto';
+                                icon = esCatVideo ? '<i class="bi bi-film"></i> ' : '<i class="bi bi-gpu-card"></i> ';
+                                text = esCatVideo
+                                    ? (typeof GartyLang !== 'undefined' && GartyLang.btn_render_video ? GartyLang.btn_render_video : '')
+                                    : (typeof GartyLang !== 'undefined' && GartyLang.btn_rendprompt ? GartyLang.btn_rendprompt : '');
                             }
                             tarea.btnElement.innerHTML = icon + text;
                             tarea.btnElement.disabled = false;
@@ -4616,14 +4621,28 @@ window.recolectarImagenGpu = async function(promptId, isPolling = false) {
                     tarea.btnElement.innerHTML = `<i class="bi bi-exclamation-triangle"></i> ${txtNoImg}`;
                     tarea.btnElement.classList.add('btn-danger');
                     tarea.btnElement.classList.remove('btn-gpu', 'btn-primary');
-                    setTimeout(() => { 
-                        tarea.btnElement.innerHTML = '<i class="bi bi-lightning-fill"></i> ' + (typeof GartyLang !== 'undefined' && GartyLang.btn_renderizar ? GartyLang.btn_renderizar : 'Renderizar'); 
-                        tarea.btnElement.classList.remove('btn-danger'); 
-                        tarea.btnElement.classList.add('btn-gpu'); 
-                        tarea.btnElement.disabled = false; 
+                    setTimeout(() => {
+                        if (window.bucleInfinitoActivo || window.loteBatchActivo) return;
+                        const esCatVideo = (document.getElementById('selector')?.value === '[VIDEO]');
+                        const esArq = (tarea.btnElement.id === 'gpuArquitectoBtn');
+                        let icon = esCatVideo ? '<i class="bi bi-film"></i> ' : '<i class="bi bi-lightning-fill"></i> ';
+                        let text = esCatVideo
+                            ? (typeof GartyLang !== 'undefined' && GartyLang.btn_video_directo ? GartyLang.btn_video_directo : '')
+                            : (typeof GartyLang !== 'undefined' && GartyLang.btn_renderizar ? GartyLang.btn_renderizar : '');
+
+                        if (esArq) {
+                            icon = esCatVideo ? '<i class="bi bi-film"></i> ' : '<i class="bi bi-gpu-card"></i> ';
+                            text = esCatVideo
+                                ? (typeof GartyLang !== 'undefined' && GartyLang.btn_render_video ? GartyLang.btn_render_video : '')
+                                : (typeof GartyLang !== 'undefined' && GartyLang.btn_rendprompt ? GartyLang.btn_rendprompt : '');
+                        }
+
+                        tarea.btnElement.innerHTML = icon + text;
+                        tarea.btnElement.classList.remove('btn-danger');
+                        tarea.btnElement.classList.add(esArq ? (esCatVideo ? 'btn-warning' : 'btn-primary') : 'btn-gpu');
+                        tarea.btnElement.disabled = false;
                     }, 4000);
-                }
-                
+				}	
                 if (tarea.targetDiv) {
                     const livePrev = tarea.targetDiv.querySelector('#livePreviewContainer');
                     if (livePrev) { livePrev.style.display = 'none'; livePrev.remove(); }

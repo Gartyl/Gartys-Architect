@@ -185,6 +185,25 @@ return [
 	'btn_renombrar' => "Rename",
 	'swal_rename_preset_dup' => "Another preset named '{name}' already exists.",
 	'swal_preset_renamed' => "Preset renamed",
+	'comp_mode_split'      => "Split A/B",
+    'comp_mode_grid'       => "Grid",
+    'comp_zoom_out'        => "Zoom out",
+    'comp_zoom_reset'      => "Reset view (100%)",
+    'comp_zoom_in'         => "Zoom in",
+    'comp_drag_split_hint' => "Drag to move divider",
+    'comp_vid_play_pause'  => "Play / Pause all",
+    'comp_vid_restart'     => "Restart from beginning",
+    'comp_vid_prev_frame'  => "Previous frame",
+    'comp_vid_next_frame'  => "Next frame",
+    'comp_swap_ab'         => "Swap A and B",
+    'comp_hint_split'      => "Wheel: zoom · Drag: pan · Double-click: 100%",
+    'comp_hint_grid'       => "Synced zoom and pan across all panels · Double-click: 100%",
+    'comp_dock_clear'      => "Clear selection",
+    'comp_media_video'     => "Video",
+    'comp_media_image'     => "Image",
+    'comp_dock_remove'     => "Remove",
+    'comp_grid_items'      => "{n} items",
+    'comp_max_items'       => "Maximum {n} items in comparator",
 
     // ==============================================================================
     // 03. ETIQUETAS, TEXTOS DESCRIPTIVOS Y PLACEHOLDERS
@@ -1695,6 +1714,13 @@ return [
     'cast_grp_refmods'         => "MiniMax RefMods",
     'cast_tag_refmod'          => "RefMod",
     'cast_hint_multiarch'      => "You can link multiple LoRAs from different architectures and MiniMax RefMods; when applying the character, only items compatible with the active model will be loaded.",
+	'cast_apply_modal_title'  => "Apply character: {name}",
+    'cast_apply_modal_hint'   => "Recommended preset for the active engine. Toggle what you want to apply:",
+    'cast_apply_btn_confirm'  => "Apply selection",
+    'cast_opt_recommended'    => "Recommended",
+    'cast_opt_slow_video'     => "Slow in video",
+    'cast_opt_optional'       => "Optional",
+    'cast_apply_off_note'     => "ReActor and RefMod will be turned off if left unchecked.",
 	
 	// ==============================================================================
     // 17. MULTI-CLIP STORYBOARD

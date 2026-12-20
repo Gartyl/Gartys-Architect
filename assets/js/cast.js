@@ -494,11 +494,203 @@ window.aplicarPersonajeCast = async function(id) {
     if (!p) return;
 
     const selCat = document.getElementById('selector')?.value || '';
+    const isVideo = (selCat === '[VIDEO]');
     const aplicados = [];
     const avisos = [];
 
+    const abrirPanelSwitch = (toggleEl, uiEl) => {
+        if (toggleEl && !toggleEl.checked) {
+            toggleEl.checked = true;
+            toggleEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (uiEl) uiEl.classList.remove('d-none');
+    };
+
+    const cerrarPanelSwitch = (toggleEl, uiEl) => {
+        if (toggleEl && toggleEl.checked) {
+            toggleEl.checked = false;
+            toggleEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (uiEl) uiEl.classList.add('d-none');
+    };
+
+    // 0. Detectar qué piezas de la ficha son aplicables al modo y motor actuales
+    const hasTrigger = Boolean(p.trigger_prompt && p.trigger_prompt.trim() !== '');
+
+    const lorasLista = Array.isArray(p.loras) ? p.loras : [];
+    const soloLoras = lorasLista.filter(x => x.type !== 'refmod');
+    const soloRefmods = lorasLista.filter(x => x.type === 'refmod');
+
+    const refmodCont = document.getElementById('refmodContainer');
+    const refmodToggle = document.getElementById('refmodToggle');
+    const refmodUI = document.getElementById('refmodUI');
+    const canRefmod = Boolean(soloRefmods.length > 0 && refmodCont && refmodCont.style.display !== 'none' && refmodToggle);
+
+    const loraContainer = document.getElementById('loraContainer');
+    const loraToggle = document.getElementById('loraToggle');
+    const loraUI = document.getElementById('loraUI');
+    let compatibleLoras = [];
+    if (soloLoras.length > 0 && loraContainer && loraContainer.style.display !== 'none') {
+        const disponibles = (typeof filteredLoras !== 'undefined' && Array.isArray(filteredLoras)) ? filteredLoras : [];
+        const firstSel = document.querySelector('.lora-row .lora-selector');
+        compatibleLoras = soloLoras.filter(item =>
+            disponibles.includes(item.name) ||
+            (firstSel && Array.from(firstSel.options).some(o => o.value === item.name))
+        );
+    }
+    const canLora = compatibleLoras.length > 0;
+
+    const multiWrap = document.getElementById('multiInputWrapper');
+    const canRefs = Boolean(Array.isArray(p.ref_images) && p.ref_images.length > 0 && multiWrap && multiWrap.style.display !== 'none');
+
+    const reactorBlock = document.getElementById('reactorBlock');
+    const reactorToggle = document.getElementById('reactorToggle');
+    const reactorUI = document.getElementById('reactorUI');
+    let canReactor = false;
+    if (p.reactor_face && reactorBlock && reactorBlock.style.display !== 'none' && reactorToggle) {
+        if (typeof cargarRostrosGuardados === 'function') await cargarRostrosGuardados();
+        const selFaceCheck = document.getElementById('reactorSavedFaces');
+        if (selFaceCheck && Array.from(selFaceCheck.options).some(o => o.value === p.reactor_face)) {
+            canReactor = true;
+        }
+    }
+
+    const audioToggle = document.getElementById('audioToggle');
+    const audioBlock = audioToggle ? (audioToggle.closest('[id$="Block"], [id$="Container"]') || audioToggle.parentElement) : null;
+    let canVoice = false;
+    if (p.voice_file && audioToggle && (!audioBlock || audioBlock.style.display !== 'none')) {
+        if (typeof window.cargarVocesGuardadas === 'function') {
+            const selVozCheck = document.getElementById('ttsSavedVoices');
+            if (selVozCheck && selVozCheck.options.length <= 1) await window.cargarVocesGuardadas();
+        }
+        const selVozCheck = document.getElementById('ttsSavedVoices');
+        if (selVozCheck && Array.from(selVozCheck.options).some(o => o.value === p.voice_file)) {
+            canVoice = true;
+        }
+    }
+
+    // Prioridad inteligente por defecto (evita solapar RefMod + Refs + ReActor)
+    const defRefmod  = canRefmod;
+    const defLora    = canLora && !defRefmod;
+    const defRefs    = canRefs && !defRefmod && !defLora;
+    const defReactor = canReactor && !isVideo && !defRefmod && !defLora && !defRefs;
+    const defVoice   = canVoice && Boolean(audioToggle?.checked);
+
+    const opciones = [];
+    if (hasTrigger) {
+        opciones.push({
+            key: 'trigger',
+            checked: true,
+            badge: 'bg-secondary',
+            icon: 'bi-chat-quote',
+            label: _cLang('cast_tag_trigger'),
+            detail: p.trigger_prompt.trim(),
+            hint: _cLang('cast_opt_recommended')
+        });
+    }
+    if (canRefmod) {
+        opciones.push({
+            key: 'refmod',
+            checked: defRefmod,
+            badge: 'text-light',
+            badgeStyle: 'background-color:#6f42c1;',
+            icon: 'bi-lightning-fill',
+            label: soloRefmods.length > 1 ? `${soloRefmods.length} ${_cLang('cast_tag_refmod')}` : _cLang('cast_tag_refmod'),
+            detail: soloRefmods.map(x => x.name.split(/[\\/]/).pop()).join(', '),
+            hint: defRefmod ? _cLang('cast_opt_recommended') : _cLang('cast_opt_optional')
+        });
+    }
+    if (canLora) {
+        opciones.push({
+            key: 'lora',
+            checked: defLora,
+            badge: 'bg-success',
+            icon: 'bi-layers',
+            label: compatibleLoras.length > 1 ? `${compatibleLoras.length} ${_cLang('cast_tag_lora')}` : _cLang('cast_tag_lora'),
+            detail: compatibleLoras.map(x => x.name.split(/[\\/]/).pop()).join(', '),
+            hint: defLora ? _cLang('cast_opt_recommended') : _cLang('cast_opt_optional')
+        });
+    }
+    if (canRefs) {
+        opciones.push({
+            key: 'refs',
+            checked: defRefs,
+            badge: 'bg-info text-dark',
+            icon: 'bi-images',
+            label: `${p.ref_images.length} ${_cLang('cast_tag_refs')}`,
+            detail: '',
+            hint: defRefs ? _cLang('cast_opt_recommended') : _cLang('cast_opt_optional')
+        });
+    }
+    if (canReactor) {
+        opciones.push({
+            key: 'reactor',
+            checked: defReactor,
+            badge: 'bg-warning text-dark',
+            icon: 'bi-person-bounding-box',
+            label: _cLang('cast_tag_reactor'),
+            detail: p.reactor_face,
+            hint: isVideo ? _cLang('cast_opt_slow_video') : (defReactor ? _cLang('cast_opt_recommended') : _cLang('cast_opt_optional'))
+        });
+    }
+    if (canVoice) {
+        opciones.push({
+            key: 'voice',
+            checked: defVoice,
+            badge: 'bg-primary',
+            icon: 'bi-mic-fill',
+            label: _cLang('cast_tag_voice'),
+            detail: p.voice_file,
+            hint: _cLang('cast_opt_optional')
+        });
+    }
+
+    // Selección final: si hay 2+ opciones disponibles, dejamos elegir al usuario con los recomendados ya marcados
+    const seleccion = {};
+    opciones.forEach(o => { seleccion[o.key] = o.checked; });
+
+    if (opciones.length >= 2) {
+        const htmlChecks = `
+            <p class="small text-secondary text-start mb-2">${_escCast(_cLang('cast_apply_modal_hint'))}</p>
+            <div class="d-flex flex-column gap-2 text-start">
+                ${opciones.map(o => `
+                    <label class="d-flex align-items-center justify-content-between gap-2 p-2 rounded border border-secondary bg-black bg-opacity-25" style="cursor:pointer;">
+                        <div class="d-flex align-items-center gap-2 overflow-hidden">
+                            <input class="form-check-input m-0 flex-shrink-0 cast-apply-opt" type="checkbox" data-opt-key="${o.key}" ${o.checked ? 'checked' : ''}>
+                            <span class="badge ${o.badge} flex-shrink-0" ${o.badgeStyle ? `style="${o.badgeStyle}"` : ''}>
+                                <i class="bi ${o.icon} me-1"></i>${_escCast(o.label)}
+                            </span>
+                            ${o.detail ? `<small class="text-light text-truncate">${_escCast(o.detail)}</small>` : ''}
+                        </div>
+                        <small class="text-nowrap ${o.checked ? 'text-info' : 'text-secondary'}">${_escCast(o.hint)}</small>
+                    </label>
+                `).join('')}
+            </div>
+            <div class="small text-secondary text-start mt-2"><i class="bi bi-info-circle me-1"></i>${_escCast(_cLang('cast_apply_off_note'))}</div>
+        `;
+
+        const resSwal = await SwalDark.fire({
+            title: _cLang('cast_apply_modal_title').replace('{name}', p.nombre),
+            html: htmlChecks,
+            showCancelButton: true,
+            confirmButtonText: `<i class="bi bi-check2-circle me-1"></i>${_escCast(_cLang('cast_apply_btn_confirm'))}`,
+            cancelButtonText: _escCast(_cLang('btn_cancelar')),
+            width: '560px',
+            preConfirm: () => {
+                const elegidos = {};
+                document.querySelectorAll('.cast-apply-opt').forEach(chk => {
+                    elegidos[chk.dataset.optKey] = chk.checked;
+                });
+                return elegidos;
+            }
+        });
+
+        if (!resSwal.isConfirmed || !resSwal.value) return;
+        Object.assign(seleccion, resSwal.value);
+    }
+
     // 1. Trigger / Descripción base
-    if (p.trigger_prompt && p.trigger_prompt.trim() !== '') {
+    if (hasTrigger && seleccion.trigger) {
         const trig = p.trigger_prompt.trim();
         const isDirect = Boolean(document.getElementById('modoDirectoToggle')?.checked);
         if (isDirect) {
@@ -508,7 +700,7 @@ window.aplicarPersonajeCast = async function(id) {
                 if (!cur.toLowerCase().includes(trig.toLowerCase())) {
                     pos.innerText = cur ? `${trig}, ${cur}` : trig;
                 }
-                aplicados.push(_cLang('cast_tag_trigger', 'Trigger'));
+                aplicados.push(_cLang('cast_tag_trigger'));
             }
         } else {
             const desc = document.getElementById('descripcion');
@@ -517,53 +709,36 @@ window.aplicarPersonajeCast = async function(id) {
                 if (!cur.toLowerCase().includes(trig.toLowerCase())) {
                     desc.value = cur ? `${trig}, ${cur}` : trig;
                 }
-                aplicados.push(_cLang('cast_tag_trigger', 'Trigger'));
+                aplicados.push(_cLang('cast_tag_trigger'));
             }
         }
     }
 
-    // 2. Rostro ReActor (en [VIDEO] precarga el rostro sin activar el interruptor para evitar esperas largas)
-    const reactorBlock = document.getElementById('reactorBlock');
-    const reactorToggle = document.getElementById('reactorToggle');
-    if (p.reactor_face && reactorBlock && reactorBlock.style.display !== 'none' && reactorToggle) {
-        if (typeof cargarRostrosGuardados === 'function') await cargarRostrosGuardados();
+    // 2. Rostro ReActor (abre el panel si se aplica; si queda desmarcado, apaga el interruptor para evitar caras ocultas)
+    if (canReactor && seleccion.reactor) {
+        abrirPanelSwitch(reactorToggle, reactorUI);
         const selFace = document.getElementById('reactorSavedFaces');
-        if (selFace && Array.from(selFace.options).some(o => o.value === p.reactor_face)) {
-            if (selCat !== '[VIDEO]' && !reactorToggle.checked) {
-                reactorToggle.checked = true;
-                if (typeof toggleReactorUI === 'function') toggleReactorUI();
-            }
+        if (selFace) {
             selFace.value = p.reactor_face;
-            if (reactorToggle.checked) {
-                if (typeof handleSavedFaceSelection === 'function') handleSavedFaceSelection();
-                aplicados.push(_cLang('cast_tag_reactor', 'ReActor'));
-            }
+            if (typeof handleSavedFaceSelection === 'function') handleSavedFaceSelection();
+            aplicados.push(_cLang('cast_tag_reactor'));
         }
+    } else if (reactorToggle && reactorToggle.checked) {
+        cerrarPanelSwitch(reactorToggle, reactorUI);
+        if (typeof clearFace === 'function') clearFace();
     }
 
-    // 3. LoRAs y RefMods (Auto-selección inteligente según arquitectura activa)
-    const lorasLista = Array.isArray(p.loras) ? p.loras : [];
-    const soloLoras = lorasLista.filter(x => x.type !== 'refmod');
-    const soloRefmods = lorasLista.filter(x => x.type === 'refmod');
+    // 3A. LoRAs compatibles (abre siempre el panel LoRA para que sea visible)
     let lorasAplicados = 0;
-    let refmodsAplicados = 0;
-
-    // 3A. LoRAs compatibles con el modelo actual
-    const loraContainer = document.getElementById('loraContainer');
-    if (soloLoras.length > 0 && loraContainer && loraContainer.style.display !== 'none') {
-        const disponibles = (typeof filteredLoras !== 'undefined' && Array.isArray(filteredLoras)) ? filteredLoras : [];
+    if (canLora && seleccion.lora) {
+        abrirPanelSwitch(loraToggle, loraUI);
         let filas = Array.from(document.querySelectorAll('.lora-row'));
         if (filas.length === 0 && typeof addLoraRow === 'function') {
             addLoraRow();
             filas = Array.from(document.querySelectorAll('.lora-row'));
         }
-        const firstSel = filas[0]?.querySelector('.lora-selector');
 
-        soloLoras.forEach(item => {
-            const esCompatible = disponibles.includes(item.name)
-                || (firstSel && Array.from(firstSel.options).some(o => o.value === item.name));
-            if (!esCompatible) return;
-
+        compatibleLoras.forEach(item => {
             filas = Array.from(document.querySelectorAll('.lora-row'));
             let targetRow = filas.find(r => r.querySelector('.lora-selector')?.value === item.name)
                          || filas.find(r => r.querySelector('.lora-selector')?.value === '');
@@ -588,18 +763,14 @@ window.aplicarPersonajeCast = async function(id) {
         });
 
         if (lorasAplicados > 0) {
-            aplicados.push(lorasAplicados > 1 ? `${lorasAplicados} ${_cLang('cast_tag_lora', 'LoRA')}` : _cLang('cast_tag_lora', 'LoRA'));
+            aplicados.push(lorasAplicados > 1 ? `${lorasAplicados} ${_cLang('cast_tag_lora')}` : _cLang('cast_tag_lora'));
         }
     }
 
-    // 3B. RefMods de MiniMax (solo si el panel de RefMods está visible para el modelo activo)
-    const refmodCont = document.getElementById('refmodContainer');
-    const refmodToggle = document.getElementById('refmodToggle');
-    if (soloRefmods.length > 0 && refmodCont && refmodCont.style.display !== 'none' && refmodToggle) {
-        if (!refmodToggle.checked) {
-            refmodToggle.checked = true;
-            refmodToggle.dispatchEvent(new Event('change'));
-        }
+    // 3B. RefMods de MiniMax (abre el panel si se aplica; si queda desmarcado, lo apaga)
+    let refmodsAplicados = 0;
+    if (canRefmod && seleccion.refmod) {
+        abrirPanelSwitch(refmodToggle, refmodUI);
 
         const btnAddRef = refmodCont.querySelector('button[onclick*="RefMod"], button[onclick*="refmod"]');
         const crearFilaRefmod = () => {
@@ -637,17 +808,18 @@ window.aplicarPersonajeCast = async function(id) {
         });
 
         if (refmodsAplicados > 0) {
-            aplicados.push(refmodsAplicados > 1 ? `${refmodsAplicados} ${_cLang('cast_tag_refmod', 'RefMod')}` : _cLang('cast_tag_refmod', 'RefMod'));
+            aplicados.push(refmodsAplicados > 1 ? `${refmodsAplicados} ${_cLang('cast_tag_refmod')}` : _cLang('cast_tag_refmod'));
         }
+    } else if (refmodToggle && refmodToggle.checked) {
+        cerrarPanelSwitch(refmodToggle, refmodUI);
     }
 
-    if (soloLoras.length > 0 && lorasAplicados === 0 && refmodsAplicados === 0) {
-        avisos.push(_cLang('cast_skip_lora', 'LoRA no disponible en esta categoría'));
+    if (soloLoras.length > 0 && !canLora && refmodsAplicados === 0) {
+        avisos.push(_cLang('cast_skip_lora'));
     }
 
     // 4. Imágenes de referencia -> Bandeja Multicarga
-    const multiWrap = document.getElementById('multiInputWrapper');
-    if (Array.isArray(p.ref_images) && p.ref_images.length > 0 && multiWrap && multiWrap.style.display !== 'none') {
+    if (canRefs && seleccion.refs) {
         const limite = typeof window.obtenerLimiteBandeja === 'function' ? window.obtenerLimiteBandeja() : { max: 9 };
         const aCargar = p.ref_images.slice(0, limite.max);
         const dataUrls = [];
@@ -668,32 +840,25 @@ window.aplicarPersonajeCast = async function(id) {
 
         if (dataUrls.length > 0) {
             const multiToggle = document.getElementById('multiInputToggle');
-            if (multiToggle && !multiToggle.checked) {
-                multiToggle.checked = true;
-                multiToggle.dispatchEvent(new Event('change'));
-            }
+            abrirPanelSwitch(multiToggle, null);
             window.bandejaArchivos = dataUrls;
             if (typeof window.renderizarBandeja === 'function') window.renderizarBandeja();
-            aplicados.push(`${dataUrls.length} ${_cLang('cast_tag_refs', 'Refs')}`);
+            aplicados.push(`${dataUrls.length} ${_cLang('cast_tag_refs')}`);
         }
     }
 
-    // 5. Voz clonada Audio Pro (precarga la muestra sin forzar la apertura del panel en [VIDEO])
-    const audioToggle = document.getElementById('audioToggle');
-    if (p.voice_file && audioToggle && (selCat === '[VIDEO]' || audioToggle.checked)) {
-        if (typeof window.cargarVocesGuardadas === 'function') {
-            const selVozCheck = document.getElementById('ttsSavedVoices');
-            if (selVozCheck && selVozCheck.options.length <= 1) await window.cargarVocesGuardadas();
-        }
+    // 5. Voz clonada Audio Pro (si el usuario la marca, despliega también el panel de audio)
+    if (canVoice && seleccion.voice) {
+        abrirPanelSwitch(audioToggle, document.getElementById('audioUI'));
         const selVoz = document.getElementById('ttsSavedVoices');
-        if (selVoz && Array.from(selVoz.options).some(o => o.value === p.voice_file)) {
+        if (selVoz) {
             selVoz.value = p.voice_file;
             if (typeof window.handleSavedVoiceSelection === 'function') window.handleSavedVoiceSelection();
-            if (audioToggle.checked) {
-                aplicados.push(_cLang('cast_tag_voice', 'Voz'));
-            }
+            aplicados.push(_cLang('cast_tag_voice'));
         }
     }
+
+    if (typeof savePreferences === 'function') savePreferences();
 
     // Cerrar modal y confirmar
     const modalEl = document.getElementById('modalCast');
@@ -701,11 +866,11 @@ window.aplicarPersonajeCast = async function(id) {
     if (inst) inst.hide();
 
     if (aplicados.length > 0) {
-        const tit = _cLang('cast_applied_ok', 'Personaje "{name}" aplicado:').replace('{name}', p.nombre);
+        const tit = _cLang('cast_applied_ok').replace('{name}', p.nombre);
         const detalle = aplicados.join(' · ') + (avisos.length ? ` (${avisos.join(', ')})` : '');
         SwalDark.fire({ toast: true, position: 'top-end', icon: 'success', title: tit, text: detalle, showConfirmButton: false, timer: 3200 });
     } else {
-        const msg = _cLang('cast_applied_empty', 'La ficha "{name}" no tenía elementos aplicables.').replace('{name}', p.nombre);
+        const msg = _cLang('cast_applied_empty').replace('{name}', p.nombre);
         SwalDark.fire({ toast: true, position: 'top-end', icon: 'info', title: msg, text: avisos.join(', '), showConfirmButton: false, timer: 3000 });
     }
 };
