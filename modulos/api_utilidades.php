@@ -51,6 +51,8 @@ if ($action === 'amplificar_prompt') {
         "keep_alive" => $keep_alive_val, 
         "options" => [ "temperature" => $temperatura_varita ]
     ];
+	
+	if (function_exists('protegerPayloadOllamaVram')) protegerPayloadOllamaVram($data);
 
     $ch = curl_init("http://" . LLM_IP . ":" . LLM_PORT . "/api/chat");
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true); curl_setopt($ch, CURLOPT_POST, true);
@@ -209,6 +211,8 @@ if ($action === 'traducir_rapido') {
         "keep_alive" => $keep_alive_val, 
         "options" => ["temperature" => 0.1]
     ];
+	
+	if (function_exists('protegerPayloadOllamaVram')) protegerPayloadOllamaVram($payload);
     
     $ch = curl_init("http://" . LLM_IP . ":" . LLM_PORT . "/api/chat");
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true); curl_setopt($ch, CURLOPT_TIMEOUT, 60);
@@ -349,6 +353,8 @@ if ($action === 'generar_prompt_sorpresa') {
                 "seed" => rand(1, 2147483647) 
             ]
         ];
+		
+		if (function_exists('protegerPayloadOllamaVram')) protegerPayloadOllamaVram($payload);
         
         $ch = curl_init("http://" . LLM_IP . ":" . LLM_PORT . "/api/chat");
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true); curl_setopt($ch, CURLOPT_TIMEOUT, 180); 

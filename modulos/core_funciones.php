@@ -990,4 +990,57 @@ if (!function_exists('inyectarMetadatosCivitaiMP4')) {
     }
 }
 
+// ==============================================================================
+// --- PROTECCIÓN DE VRAM: DESVÍO AUTOMÁTICO DE OLLAMA A CPU SI COMFYUI TRABAJA ---
+// ==============================================================================
+if (!function_exists('comfyGpuOcupada')) {
+    function comfyGpuOcupada($timeoutMs = 500) {
+        static $estado = null;
+        if ($estado !== null) return $estado;
+
+        if (!defined('COMFY_URL') || trim((string)COMFY_URL) === '') {
+            $estado = false;
+            return false;
+        }
+
+        $ch = curl_init(rtrim(COMFY_URL, '/') . '/queue');
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, $timeoutMs);
+        curl_setopt($ch, CURLOPT_TIMEOUT_MS, $timeoutMs);
+        curl_setopt($ch, CURLOPT_NOSIGNAL, true);
+        $res = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if (!$res || $code !== 200) {
+            $estado = false;
+            return false;
+        }
+
+        $data = json_decode($res, true);
+        $estado = (
+            (!empty($data['queue_running']) && is_array($data['queue_running'])) ||
+            (!empty($data['queue_pending']) && is_array($data['queue_pending']))
+        );
+        return $estado;
+    }
+}
+
+if (!function_exists('protegerPayloadOllamaVram')) {
+    function protegerPayloadOllamaVram(array &$payload) {
+        if (!comfyGpuOcupada()) return false;
+
+        if (!isset($payload['options']) || !is_array($payload['options'])) {
+            $payload['options'] = [];
+        }
+        // 0 capas en GPU => Ollama corre solo en CPU/RAM sin tocar la VRAM de ComfyUI
+        $payload['options']['num_gpu'] = 0;
+        if (isset($payload['options']['num_ctx']) && (int)$payload['options']['num_ctx'] > 4096) {
+            $payload['options']['num_ctx'] = 4096;
+        }
+        $payload['keep_alive'] = 0;
+        return true;
+    }
+}
+
 ?>

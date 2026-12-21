@@ -81,18 +81,21 @@ EXAMPLE OUTPUT:
 }";
 
 // 5. PETICIÓN A OLLAMA
-$ch = curl_init("http://" . LLM_IP . ":" . LLM_PORT . "/api/generate");
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-curl_setopt($ch, CURLOPT_POST, true);
-curl_setopt($ch, CURLOPT_TIMEOUT, 45);
-curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+$payload_auto = [
     'model' => $llm_model,
     'prompt' => $system_prompt,
     'stream' => false,
     'format' => 'json',
     'keep_alive' => $keep_alive_val,
     'options' => ['temperature' => 0.0]
-]));
+];
+$en_cpu = function_exists('protegerPayloadOllamaVram') && protegerPayloadOllamaVram($payload_auto);
+
+$ch = curl_init("http://" . LLM_IP . ":" . LLM_PORT . "/api/generate");
+curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+curl_setopt($ch, CURLOPT_POST, true);
+curl_setopt($ch, CURLOPT_TIMEOUT, $en_cpu ? 90 : 45);
+curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload_auto));
 curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
 
 $res = curl_exec($ch);$http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);$ch = null;

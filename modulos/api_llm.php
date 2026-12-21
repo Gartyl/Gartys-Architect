@@ -213,6 +213,8 @@ if (isset($_POST['ejecutar_llm']) && $_POST['ejecutar_llm'] === 'true') {
                 "num_predict" => 4096
             ]
         ];
+		
+		if (function_exists('protegerPayloadOllamaVram')) protegerPayloadOllamaVram($payload);
         
         session_write_close();
 
@@ -802,6 +804,8 @@ $payload = [
     ],
     "keep_alive" => $keep_alive_val
 ];
+
+if (function_exists('protegerPayloadOllamaVram')) protegerPayloadOllamaVram($payload);
 
 session_write_close();
 

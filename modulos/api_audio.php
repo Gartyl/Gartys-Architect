@@ -728,13 +728,15 @@ case 'optimizar_prompt_sfx':
     $sys_music = "You are an expert audio and music prompt engineer for Stable Audio Open 1.0. Convert the user's musical or sound effect idea into a concise, high-quality English prompt using technical descriptors (genre, instruments, BPM/tempo, mood, atmosphere, recording quality like 'stereo, high fidelity, warm reverb'). Output ONLY the final English prompt, without quotes, introductions, or explanations.";
 
     $ollama_url = "http://" . (defined('LLM_IP') ? LLM_IP : '127.0.0.1') . ":" . (defined('LLM_PORT') ? LLM_PORT : '11434') . "/api/generate";
-    $payload_llm = json_encode([
+    $payload_llm_arr = [
         'model' => $mod_llm['nombre_archivo'],
         'system' => $sys_music,
         'prompt' => $prompt_text,
         'stream' => false,
         'keep_alive' => $ka_val
-    ], JSON_INVALID_UTF8_SUBSTITUTE);
+    ];
+    if (function_exists('protegerPayloadOllamaVram')) protegerPayloadOllamaVram($payload_llm_arr);
+    $payload_llm = json_encode($payload_llm_arr, JSON_INVALID_UTF8_SUBSTITUTE);
 
     $ch_llm = curl_init($ollama_url);
     curl_setopt($ch_llm, CURLOPT_RETURNTRANSFER, true);

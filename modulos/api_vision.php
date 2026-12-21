@@ -52,6 +52,8 @@ if ($action === 'vision_extract') {
         ]
     ];
 
+	if (function_exists('protegerPayloadOllamaVram')) protegerPayloadOllamaVram($data);
+
     $ch = curl_init('http://' . LLM_IP . ':' . LLM_PORT . '/api/generate');
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
