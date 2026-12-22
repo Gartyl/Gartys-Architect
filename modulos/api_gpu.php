@@ -2591,11 +2591,11 @@ if ($action === 'generar_imagen') {
             if (isset($workflow["302"]["inputs"]["type"])) { $workflow["302"]["inputs"]["type"] = "ltxv"; }
             
             if (isset($workflow["241"])) {
-                $workflow["241"] = [
-                    "inputs" => ["upscale_method" => "bilinear", "width" => $width, "height" => $height, "crop" => "center", "image" => ["240", 0]],
-                    "class_type" => "ImageScale"
-                ];
-            }
+				$workflow["241"] = [
+					"inputs" => ["upscale_method" => "lanczos", "width" => $width, "height" => $height, "crop" => "center", "image" => ["240", 0]],
+					"class_type" => "ImageScale"
+				];
+			}
 
             if (isset($workflow["320"])) {
                 $workflow["320"]["class_type"] = "VAELoader";

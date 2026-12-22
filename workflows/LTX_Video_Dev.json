@@ -8,7 +8,7 @@
   "169": { "inputs": { "text": "__PROMPT_POSITIVO__", "clip": [ "302", 0 ] }, "class_type": "CLIPTextEncode" },
   "178": { "inputs": { "noise_seed": __SEED__ }, "class_type": "RandomNoise" },
   "234": { "inputs": { "tile_size": 512, "overlap": 64, "temporal_size": 2048, "temporal_overlap": 8, "samples": [ "245", 0 ], "vae": [ "318", 0 ] }, "class_type": "VAEDecodeTiled" },
-  "239": { "inputs": { "strength": 0.8, "bypass": false, "vae": [ "318", 0 ], "image": [ "269", 0 ], "latent": [ "162", 0 ] }, "class_type": "LTXVImgToVideoInplace" },
+  "239": { "inputs": { "strength": 0.95, "bypass": false, "vae": [ "318", 0 ], "image": [ "269", 0 ], "latent": [ "162", 0 ] }, "class_type": "LTXVImgToVideoInplace" },
   "240": { "inputs": { "image": "__INIT_IMAGE__" }, "class_type": "LoadImage" },
   "241": { "inputs": { "width": __WIDTH__, "height": __HEIGHT__, "upscale_method": "lanczos", "keep_proportion": "resize", "pad_color": "0, 0, 0", "crop_position": "center", "divisible_by": 32, "device": "cpu", "image": [ "240", 0 ] }, "class_type": "ImageResizeKJv2" },
   "242": { "inputs": { "audio": [ "309", 0 ], "audio_vae": [ "320", 0 ] }, "class_type": "LTXVAudioVAEEncode" },
