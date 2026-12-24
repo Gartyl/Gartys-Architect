@@ -2966,36 +2966,55 @@ if ($action === 'generar_imagen') {
             if ($es_voz_nativa_mm && !empty($ref_file_pro)) {
                 $ref_file_minimax_vid = $ref_file_pro;
 
-                // ✂️ Recorte automático FFmpeg a 4.5s igual que en api_audio.php para clonar limpio y sin silencios
                 $ruta_origen_voz = __DIR__ . '/../voces/' . basename($ref_file_pro);
-                if (!file_exists($ruta_origen_voz)) {
+                if (!is_file($ruta_origen_voz)) {
                     $ruta_origen_voz = sys_get_temp_dir() . '/garty_ref_' . basename($ref_file_pro);
                 }
-
-                if (file_exists($ruta_origen_voz)) {
-                    $tmp_trim = sys_get_temp_dir() . '/mm_vid_trim_' . uniqid() . '.wav';
-                    shell_exec("ffmpeg -y -i " . escapeshellarg($ruta_origen_voz) . " -af silenceremove=start_periods=1:start_silence=0.1:start_threshold=-45dB -t 4.5 -acodec pcm_s16le -ar 24000 " . escapeshellarg($tmp_trim));
-
-                    if (file_exists($tmp_trim) && filesize($tmp_trim) > 1000) {
-                        $cfile_trim = function_exists('curl_file_create')
-                            ? curl_file_create($tmp_trim, 'audio/wav', 'mm_voice_sample.wav')
-                            : '@' . realpath($tmp_trim);
-
-                        $ch_trim = curl_init(COMFY_URL . '/upload/image');
-                        curl_setopt($ch_trim, CURLOPT_POST, true);
-                        curl_setopt($ch_trim, CURLOPT_POSTFIELDS, [
-                            'image' => $cfile_trim,
-                            'type' => 'input',
-                            'overwrite' => 'true'
-                        ]);
-                        curl_setopt($ch_trim, CURLOPT_RETURNTRANSFER, true);
-                        $res_trim = json_decode(curl_exec($ch_trim), true);
-                        curl_close($ch_trim);
-                        @unlink($tmp_trim);
-
-                        if (!empty($res_trim['name'])) {
-                            $ref_file_minimax_vid = $res_trim['name'];
+                // Respaldo: si vino un ID o nombre de voces_guardadas, buscamos su archivo real
+                if (!is_file($ruta_origen_voz) && isset($pdo)) {
+                    $stmt_voz = $pdo->prepare("SELECT ref_audio_path FROM voces_guardadas WHERE (id = ? OR nombre_voz = ?) AND user_id = ? LIMIT 1");
+                    $stmt_voz->execute([is_numeric($ref_file_pro) ? (int)$ref_file_pro : -1, $ref_file_pro, $_SESSION['user_id'] ?? 0]);
+                    $row_voz = $stmt_voz->fetch(PDO::FETCH_ASSOC);
+                    if (!empty($row_voz['ref_audio_path'])) {
+                        $cand = __DIR__ . '/../voces/' . basename($row_voz['ref_audio_path']);
+                        if (is_file($cand)) {
+                            $ruta_origen_voz = $cand;
                         }
+                    }
+                }
+
+                if (is_file($ruta_origen_voz)) {
+                    $tmp_trim = sys_get_temp_dir() . '/mm_vid_trim_' . uniqid() . '.wav';
+                    @shell_exec("ffmpeg -y -i " . escapeshellarg($ruta_origen_voz) . " -af silenceremove=start_periods=1:start_silence=0.1:start_threshold=-45dB -t 4.5 -acodec pcm_s16le -ar 24000 " . escapeshellarg($tmp_trim) . " 2>&1");
+
+                    // Respaldo 1: si silenceremove dejó el audio vacío, recortamos 4.5s sin filtro de silencio
+                    if (!is_file($tmp_trim) || filesize($tmp_trim) <= 1000) {
+                        @unlink($tmp_trim);
+                        @shell_exec("ffmpeg -y -i " . escapeshellarg($ruta_origen_voz) . " -t 4.5 -acodec pcm_s16le -ar 24000 " . escapeshellarg($tmp_trim) . " 2>&1");
+                    }
+
+                    // Respaldo 2: si ffmpeg no generó temporal válido, subimos el archivo original tal cual
+                    $archivo_subir = (is_file($tmp_trim) && filesize($tmp_trim) > 1000) ? $tmp_trim : $ruta_origen_voz;
+                    $nombre_subir  = ($archivo_subir === $tmp_trim) ? 'mm_voice_sample.wav' : basename($ruta_origen_voz);
+
+                    $cfile_trim = function_exists('curl_file_create')
+                        ? curl_file_create($archivo_subir, 'audio/wav', $nombre_subir)
+                        : '@' . realpath($archivo_subir);
+
+                    $ch_trim = curl_init(COMFY_URL . '/upload/image');
+                    curl_setopt($ch_trim, CURLOPT_POST, true);
+                    curl_setopt($ch_trim, CURLOPT_POSTFIELDS, [
+                        'image' => $cfile_trim,
+                        'type' => 'input',
+                        'overwrite' => 'true'
+                    ]);
+                    curl_setopt($ch_trim, CURLOPT_RETURNTRANSFER, true);
+                    $res_trim = json_decode(curl_exec($ch_trim), true);
+                    curl_close($ch_trim);
+                    @unlink($tmp_trim);
+
+                    if (!empty($res_trim['name'])) {
+                        $ref_file_minimax_vid = $res_trim['name'];
                     }
                 }
             }
@@ -7141,7 +7160,7 @@ if ($action === 'generar_imagen') {
                         $det_err = $err['details'] ?? '';
                         
                         // Capturamos tanto 'not found' como 'not in list' (archivos faltantes)
-                        if (strpos($msg_err, 'not found') !== false || strpos($msg_err, 'not in list') !== false || strpos($det_err, 'not in list') !== false) {
+                        if (strpos($msg_err, 'not found') !== false || strpos($msg_err, 'not in list') !== false || strpos($det_err, 'not in list') !== false || stripos($msg_err, 'invalid audio') !== false || stripos($msg_err, 'invalid image') !== false) {	
                             if (preg_match("/['\"](.*?\.(safetensors|gguf|pth|onnx|pt|bin))['\"]/i", $det_err . ' ' . $msg_err, $coincidencias)) {	
                                 $archivo_faltante = $coincidencias[1];
                             } elseif (preg_match("/:\s*['\"](.*?)['\"]/i", $det_err, $coincidencias)) {

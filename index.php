@@ -145,6 +145,7 @@
 <?php include 'includes/modals/modal_wildcards.php'; ?>
 <?php include 'includes/modals/modal_embeddings.php'; ?>
 <?php include 'includes/modals/modal_cast.php'; ?>
+<?php include 'includes/modals/modal_estudio.php'; ?>
 <?php include 'includes/modals/modal_estilos.php'; ?>
 <?php include 'includes/modals/modal_storyboard.php'; ?>
 <?php include 'includes/modals/modal_gestmodel.php'; ?>
@@ -214,6 +215,7 @@
 <script src="assets/js/estilos.js?v=<?php echo filemtime('assets/js/estilos.js'); ?>"></script> 
 <script src="assets/js/motor.js?v=<?php echo filemtime('assets/js/motor.js'); ?>"></script>
 <script src="assets/js/cast.js?v=<?php echo filemtime('assets/js/cast.js'); ?>"></script>
+<script src="assets/js/estudio.js?v=<?php echo filemtime('assets/js/estudio.js'); ?>"></script>
 
 </body>
 </html>

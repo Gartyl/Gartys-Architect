@@ -53,7 +53,8 @@
             <button type="button" class="btn-tool border-warning text-warning fw-bold text-nowrap" id="btnWildcards" onclick="abrirModalWildcards()" title="<?= __('btn_title_wildcards') ?>"><i class="bi bi-suit-spade-fill"></i> <?= __('btn_wildcards') ?></button>
             <button type="button" class="btn-tool border-danger text-danger fw-bold text-nowrap" id="btnEmbeddings" onclick="abrirModalEmbeddings()" title="<?= __('btn_title_embeddings') ?? 'Ver Estilos y Modificadores' ?>"><i class="bi bi-gem"></i> <?= __('btn_embeddings') ?? 'Embeddings' ?></button>
             <button type="button" class="btn-tool border-info text-info fw-bold text-nowrap" id="btnCast" onclick="abrirModalCast()" title="<?= __('btn_title_cast') ?>"><i class="bi bi-people-fill"></i> <?= __('btn_cast') ?></button>
-        </div>
+			<button type="button" class="btn-tool border-warning text-warning fw-bold text-nowrap d-none" hidden id="btnEstudio" onclick="abrirModalEstudio()" title="<?= htmlspecialchars(__('est_btn_title') ?? 'Estudio de Personaje', ENT_QUOTES, 'UTF-8') ?>"><i class="bi bi-camera-reels-fill"></i> <?= htmlspecialchars(__('est_btn_label') ?? 'Estudio', ENT_QUOTES, 'UTF-8') ?></button>
+		</div>
 
         <div class="d-flex flex-wrap align-items-center gap-3 ms-auto">
             <div class="form-check form-switch m-0 d-none" id="internetToggleBlock">

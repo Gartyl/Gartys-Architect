@@ -124,6 +124,23 @@ try {
             require_once __DIR__ . '/modulos/api_cast.php';
             break;	
 			
+		// --- ESTUDIO DE PERSONAJE (FASE 1, 2 Y 3) ---
+        case 'estudio_modelos':
+        case 'estudio_medir_audio':
+        case 'estudio_listar_escenas':
+        case 'estudio_guardar_escena':
+        case 'estudio_borrar_escena':
+        case 'estudio_generar_guion':
+        case 'estudio_extraer_frame':
+        case 'estudio_montar_escena':
+        case 'estudio_adoptar_frame0':
+        case 'estudio_animatic':
+        case 'estudio_cancelar_render':
+		case 'estudio_listar_audios':
+		case 'estudio_traducir_direccion':
+            require_once __DIR__ . '/modulos/api_estudio.php';
+            break;
+			
 		// --- NUEVO: AUDIO Y CLONACIÓN DE VOZ ---
         case 'generar_audio':
         case 'clonar_audio':

@@ -514,7 +514,7 @@ $items = groupHistoryItems($all_prompts);
                                                                     foreach($meta as $key => $val): ?>
                                                                     <div class="swarm-row">
                                                                         <span class="swarm-label"><?php echo htmlspecialchars($key); ?>:</span>
-                                                                        <span class="swarm-value"><?php echo htmlspecialchars($val); ?></span>
+                                                                        <span class="swarm-value"><?php echo htmlspecialchars(is_array($val) ? implode(', ', array_map(fn($x) => is_scalar($x) ? (string)$x : json_encode($x, JSON_UNESCAPED_UNICODE), $val)) : (string)($val ?? '')); ?></span>
                                                                     </div>
                                                             <?php endforeach; endif; endif; ?>
                                                         </div>
@@ -691,7 +691,7 @@ $items = groupHistoryItems($all_prompts);
                                                                     foreach($meta as $key => $val): ?>
                                                                     <div class="swarm-row">
                                                                         <span class="swarm-label"><?php echo htmlspecialchars($key); ?>:</span>
-                                                                        <span class="swarm-value"><?php echo htmlspecialchars($val); ?></span>
+                                                                        <span class="swarm-value"><?php echo htmlspecialchars(is_array($val) ? implode(', ', array_map(fn($x) => is_scalar($x) ? (string)$x : json_encode($x, JSON_UNESCAPED_UNICODE), $val)) : (string)($val ?? '')); ?></span>
                                                                     </div>
                                                             <?php endforeach; endif; endif; ?>
                                                         </div>

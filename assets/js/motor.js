@@ -45,6 +45,9 @@ window.iniciarWebSocketComfy = function() {
         window.comfySocket.onmessage = (event) => {
             // 1. IMÁGENES EN VIVO (Solo si hay un radar activo esperando respuesta)
             if (event.data instanceof Blob) {
+				if (window.EstudioMVP && typeof window.EstudioMVP.estaRenderizando === 'function' && window.EstudioMVP.estaRenderizando()) {
+                    window.EstudioMVP.onWsPreviewBlob(event.data);
+                }
                 if (!window.activeRadars || Object.keys(window.activeRadars).length === 0) return;
                 let previewContainer = document.getElementById('livePreviewContainer');
                 let previewImg = document.getElementById('livePreviewImg');
@@ -96,6 +99,9 @@ window.iniciarWebSocketComfy = function() {
                         const val = msg.data.value;
                         const max = msg.data.max;
                         const percent = Math.round((val / max) * 100);
+						if (window.EstudioMVP && typeof window.EstudioMVP.estaRenderizando === 'function' && window.EstudioMVP.estaRenderizando()) {
+                            window.EstudioMVP.onWsProgress(val, max, percent);
+                        }
                         
                         // A) Actualizamos el porcentaje amarillo
                         const percentEl = document.getElementById('wsProgressPercent');
@@ -114,6 +120,9 @@ window.iniciarWebSocketComfy = function() {
                         }
                         
                     } else if (msg.type === 'execution_error') {
+                        if (window.EstudioMVP && typeof window.EstudioMVP.limpiarLivePreview === 'function') {
+                            window.EstudioMVP.limpiarLivePreview();
+                        }
                         const pContainer = document.getElementById('livePreviewContainer');
                         if (pContainer) pContainer.remove();
                         
@@ -1866,8 +1875,8 @@ function stopProgressBar() {
 // --- DICCIONARIO REACTIVO DE ESTADOS UI ---
 // ==============================================================================
 const UI_CONFIG = {
-    '[SD15]': {
-        modoDirecto: true, formato: true, separador: true, wildcards: true, embeddings: true,
+	'[SD15]': {
+        modoDirecto: true, formato: true, separador: true, wildcards: true, embeddings: true, estudio: false,
         placeholder: 'img', btnAudio: false, uploadType: 'base', gpuDirectMode: 'render',
         translateMode: 'prompt', internet: false, arqBtnMode: 'prompt', llmModel: false,
         modelBlock: true, swapCols: false, resolucion: true, estilos: true, multiInput: true,
@@ -1877,7 +1886,7 @@ const UI_CONFIG = {
         hiresRembgDdcolor: true, rembg: true, icLight: true, showNegativePrompt: true
     },
     '[SDXL]': {
-        modoDirecto: true, formato: true, separador: true, wildcards: true, embeddings: true,
+        modoDirecto: true, formato: true, separador: true, wildcards: true, embeddings: true, estudio: false,	
         placeholder: 'img', btnAudio: false, uploadType: 'base', gpuDirectMode: 'render',
         translateMode: 'prompt', internet: false, arqBtnMode: 'prompt', llmModel: false,
         modelBlock: true, swapCols: false, resolucion: true, estilos: true, multiInput: true,
@@ -1887,7 +1896,7 @@ const UI_CONFIG = {
         hiresRembgDdcolor: true, rembg: true, icLight: false, showNegativePrompt: true
     },
     '[NATURAL_IMAGE]': {
-        modoDirecto: true, formato: true, separador: true, wildcards: true, embeddings: true,
+        modoDirecto: true, formato: true, separador: true, wildcards: true, embeddings: true, estudio: false,
         placeholder: 'img', btnAudio: false, uploadType: 'base', gpuDirectMode: 'render',
         translateMode: 'prompt', internet: false, arqBtnMode: 'prompt', llmModel: false,
         modelBlock: true, swapCols: false, resolucion: true, estilos: true, multiInput: true,
@@ -1897,7 +1906,7 @@ const UI_CONFIG = {
         hiresRembgDdcolor: true, rembg: true, icLight: false, showNegativePrompt: true
     },
     '[VIDEO]': {
-        modoDirecto: true, formato: false, separador: true, wildcards: true, embeddings: true,
+        modoDirecto: true, formato: false, separador: true, wildcards: true, embeddings: true, estudio: true,
         placeholder: 'img', btnAudio: true, uploadType: 'base', gpuDirectMode: 'video',
         translateMode: 'video', internet: false, arqBtnMode: 'video', llmModel: false,
         modelBlock: true, swapCols: false, resolucion: false, estilos: true, multiInput: true,
@@ -1907,7 +1916,7 @@ const UI_CONFIG = {
         hiresRembgDdcolor: false, rembg: true, icLight: false, showNegativePrompt: true
     },
     '[CHAT]': {
-        modoDirecto: false, formato: false, separador: false, wildcards: false, embeddings: false,
+        modoDirecto: false, formato: false, separador: false, wildcards: false, embeddings: false, estudio: false,
         placeholder: 'chat', btnAudio: false, uploadType: 'chat', gpuDirectMode: 'hidden',
         translateMode: 'hidden', internet: true, arqBtnMode: 'prompt', llmModel: true,
         modelBlock: true, swapCols: true, resolucion: true, estilos: false, multiInput: false,
@@ -1965,6 +1974,12 @@ function updateUIForSelector(sel) {
 		if (!cfg.wildcards) { btnCast.hidden = true; btnCast.classList.add('d-none'); }
 		else { btnCast.hidden = false; btnCast.classList.remove('d-none'); btnCast.style.removeProperty('display'); }
 	}
+	
+	const btnEstudio = document.getElementById('btnEstudio');
+    if (btnEstudio) {
+            if (!cfg.estudio) { btnEstudio.hidden = true; btnEstudio.classList.add('d-none'); }
+            else { btnEstudio.hidden = false; btnEstudio.classList.remove('d-none'); btnEstudio.style.removeProperty('display'); }
+    }
 	
     if (lblIdea) lblIdea.innerHTML = typeof GartyLang !== 'undefined' ? GartyLang.tit_idea : 'Idea Inicial';
     if (descInput) descInput.placeholder = cfg.placeholder === 'chat' ? (typeof GartyLang !== 'undefined' ? GartyLang.txt_xat_mensaje : 'Escribe un mensaje...') : (typeof GartyLang !== 'undefined' ? GartyLang.txt_arrast_png : 'Arrastra un PNG...');
