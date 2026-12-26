@@ -1763,7 +1763,7 @@ return [
     'vid_sb_translating_scene' => "Traduint escena {cur} de {tot}...",
 	
 	// ==============================================================================
-    // 18. ESTUDI DE PERSONATGE (FASE 1)
+    // 18. ESTUDI DE PERSONATGE
     // ==============================================================================
 	'est_btn_label' => "Estudi",
     'est_btn_title' => "Estudi de Personatge",
@@ -2070,4 +2070,40 @@ return [
     'est_extra_cast_voice_hint' => "El personatge principal aporta la veu si hi ha diàleg.",
     'est_refs_btn_first_each' => "1a de c/u",
     'est_refs_btn_first_each_title' => "Seleccionar només la 1a foto de cada personatge a la presa",
+	
+	// Bloc A v1.2.9 (Previsualització encadenada, avís dirty i intercanvi de parlant)
+    'est_btn_preview_seq' => "Prèvia",
+    'est_btn_preview_seq_title' => "Reproduir en cadena totes les preses ja rodades (respectant retalls)",
+    'est_btn_stop_seq' => "Aturar",
+    'est_seq_warn_no_videos' => "No hi ha preses amb vídeo renderitzat per previsualitzar en seqüència.",
+    'est_seq_status_playing' => "Previsualitzant seqüència: Presa #{shot} ({cur}/{total})...",
+    'est_seq_status_done' => "Previsualització de seqüència completada ({total} preses).",
+    'est_seq_status_stopped' => "Previsualització de seqüència aturada.",
+    'est_confirm_dirty_title' => "Tens canvis sense desar",
+    'est_confirm_dirty_txt' => "Hi ha modificacions sense desar a l'escena actual que es perdran. Vols continuar igualment?",
+    'est_btn_confirm_discard' => "Sí, descartar canvis",
+    'est_extra_cast_swap_title' => "Convertir en parlant principal (intercanviar veu)",
+    'est_msg_speaker_swapped' => "Parlant principal canviat a {name} (referències i LoRAs conservats).",
+	'est_auto_scene_prefix' => "Escena",
+	
+	// Bloc B v1.2.9 (Guionista IA multi-actor)
+    'est_guion_multi_actor_lbl' => "Permetre plans compartits (multi-actor)",
+    'est_guion_multi_actor_title' => "Permet que Ollama combini plans individuals i plans amb 2 o més personatges junts a la mateixa presa (desmarca-ho per a pla-contrapla estricte)",
+	
+	// Bloc C v1.2.9 (Exportar / Importar escena JSON i copiar guió)
+    'est_btn_export_json_title' => "Exportar escena com a fitxer .JSON",
+    'est_btn_import_json_title' => "Importar escena des d'un fitxer .JSON",
+    'est_btn_copy_script_title' => "Copiar el guió complet en text net",
+    'est_msg_json_exported' => "Escena exportada com a {file}.",
+    'est_msg_json_imported' => "Escena importada ({num} preses) llesta per editar o desar.",
+    'est_msg_json_cast_fallback' => " ({count} assignació(ns) de Cast no existien en aquest equip i s'han reassignat).",
+    'est_err_json_invalid' => "El fitxer no és una escena vàlida de Garty's Architect.",
+    'est_msg_script_copied' => "Guió copiat al porta-retalls en text net.",
+    'est_msg_script_downloaded' => "Guió descarregat com a {file}.",
+    'est_txt_synopsis' => "Sinopsi",
+    'est_txt_shot_label' => "PRESA #{num}",
+    'est_txt_emotion_label' => "Emoció",
+    'est_txt_with_cast' => "Amb",
+    'est_txt_direction_label' => "Direcció",
+    'est_txt_dialogue_label' => "Diàleg",
 ];

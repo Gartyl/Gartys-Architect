@@ -1763,7 +1763,7 @@ return [
     'vid_sb_translating_scene' => "Translating scene {cur} of {tot}...",
 	
 	// ==============================================================================
-    // 18. CHARACTER STUDIO (PHASE 1)
+    // 18. CHARACTER STUDIO
     // ==============================================================================
 	'est_btn_label' => "Studio",
     'est_btn_title' => "Character Studio",
@@ -2070,4 +2070,40 @@ return [
     'est_extra_cast_voice_hint' => "The main character provides the voice if there is dialogue.",
     'est_refs_btn_first_each' => "1st each",
     'est_refs_btn_first_each_title' => "Select only the 1st photo of each character in the take",
+	
+	// Block A v1.2.9 (Chained preview, dirty warning & speaker swap)
+    'est_btn_preview_seq' => "Preview",
+    'est_btn_preview_seq_title' => "Play all rendered shots back-to-back (respecting trims)",
+    'est_btn_stop_seq' => "Stop",
+    'est_seq_warn_no_videos' => "There are no rendered video shots to preview in sequence.",
+    'est_seq_status_playing' => "Previewing sequence: Shot #{shot} ({cur}/{total})...",
+    'est_seq_status_done' => "Sequence preview finished ({total} shots).",
+    'est_seq_status_stopped' => "Sequence preview stopped.",
+    'est_confirm_dirty_title' => "You have unsaved changes",
+    'est_confirm_dirty_txt' => "There are unsaved changes in the current scene that will be lost. Continue anyway?",
+    'est_btn_confirm_discard' => "Yes, discard changes",
+    'est_extra_cast_swap_title' => "Make primary speaker (swap voice)",
+    'est_msg_speaker_swapped' => "Primary speaker switched to {name} (references and LoRAs preserved).",
+	'est_auto_scene_prefix' => "Scene",
+	
+	// Block B v1.2.9 (Multi-actor AI Screenwriter)
+    'est_guion_multi_actor_lbl' => "Allow shared shots (multi-actor)",
+    'est_guion_multi_actor_title' => "Allows Ollama to mix solo shots and shared shots with 2 or more characters in the same take (uncheck for strict shot/reverse-shot)",
+	
+	// Block C v1.2.9 (Export / Import JSON scene & copy script)
+    'est_btn_export_json_title' => "Export scene as .JSON file",
+    'est_btn_import_json_title' => "Import scene from a .JSON file",
+    'est_btn_copy_script_title' => "Copy full screenplay as clean text",
+    'est_msg_json_exported' => "Scene exported as {file}.",
+    'est_msg_json_imported' => "Scene imported ({num} shots) ready to edit or save.",
+    'est_msg_json_cast_fallback' => " ({count} Cast assignment(s) were missing locally and got reassigned).",
+    'est_err_json_invalid' => "The file is not a valid Garty's Architect scene.",
+    'est_msg_script_copied' => "Screenplay copied to clipboard as clean text.",
+    'est_msg_script_downloaded' => "Screenplay downloaded as {file}.",
+    'est_txt_synopsis' => "Synopsis",
+    'est_txt_shot_label' => "SHOT #{num}",
+    'est_txt_emotion_label' => "Emotion",
+    'est_txt_with_cast' => "With",
+    'est_txt_direction_label' => "Direction",
+    'est_txt_dialogue_label' => "Dialogue",
 ];

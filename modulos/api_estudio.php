@@ -399,6 +399,7 @@ switch ($action) {
         $idea = trim((string)($_POST['idea'] ?? ''));
         $num_tomas = max(1, (int)($_POST['num_tomas'] ?? 3));
         $idioma = trim((string)($_POST['idioma'] ?? 'Spanish'));
+        $permitirMulti = (($_POST['permitir_multi_actor'] ?? '1') === '1');
         $charsRaw = json_decode((string)($_POST['personajes_json'] ?? '[]'), true);
         if (!is_array($charsRaw)) $charsRaw = [];
 
@@ -417,12 +418,16 @@ switch ($action) {
 
         $castLines = [];
         $validIds = [];
+        $nameToId = [];
         foreach ($charsRaw as $c) {
             $cid = (string)($c['id'] ?? '');
             $cname = trim((string)($c['nombre'] ?? 'Character'));
             $ctrig = trim((string)($c['trigger_prompt'] ?? ''));
             if ($cid === '') continue;
             $validIds[] = $cid;
+            if ($cname !== '') {
+                $nameToId[mb_strtolower($cname, 'UTF-8')] = $cid;
+            }
             $castLines[] = "- cast_id: \"{$cid}\", name: \"{$cname}\"" . ($ctrig !== '' ? ", appearance: \"{$ctrig}\"" : '');
         }
         if (empty($validIds)) {
@@ -431,27 +436,34 @@ switch ($action) {
         }
 
         $esMonologo = (count($validIds) === 1);
-        $reglaDialogo = $esMonologo
-            ? "3. SOLO MONOLOGUE (1 character selected): Write a continuous natural speech/monologue by this single character directly to the camera (or continuing their own thought across shots). NEVER write a two-person Q&A or have the character reply to themselves as if someone else were speaking."
-            : "3. STRICT SINGLE-SUBJECT FRAMING (shot / reverse-shot): Each shot MUST show ONLY ONE person in frame (the active cast_id). NEVER describe two people together, facing each other, talking across a table, over-the-shoulder, or any second person/face in frame (multiple faces cause identity cloning). Alternate single medium close-ups: character A looking slightly off-camera right, character B looking slightly off-camera left.";
+        $usarMultiActor = (!$esMonologo && $permitirMulti);
+
+        if ($esMonologo) {
+            $reglaDialogo = "3. SOLO MONOLOGUE (1 character selected): Write a continuous natural speech/monologue by this single character directly to the camera (or continuing their own thought across shots). Always set \"extra_cast_ids\": []. NEVER write a two-person Q&A or have the character reply to themselves as if someone else were speaking.";
+        } elseif ($usarMultiActor) {
+            $reglaDialogo = "3. FLEXIBLE MULTI-ACTOR FRAMING: You may mix single shots (\"extra_cast_ids\": []) and shared two-shots/group shots (list the other visible characters' cast_id values inside \"extra_cast_ids\", NEVER repeating \"cast_id\"). In every shot, \"cast_id\" is ALWAYS the character speaking \"dialogo\" (or the main focus if silent). When \"extra_cast_ids\" is non-empty, clearly describe the relative positions and interaction of ALL characters present in \"accion\" using their names (e.g. 'Medium two-shot: Ana on the left speaking warmly while Carlos on the right listens and nods'). When \"extra_cast_ids\" is empty, show ONLY the active \"cast_id\" in frame.";
+        } else {
+            $reglaDialogo = "3. STRICT SINGLE-SUBJECT FRAMING (shot / reverse-shot): Always set \"extra_cast_ids\": []. Each shot MUST show ONLY ONE person in frame (the active cast_id). NEVER describe two people together, facing each other, talking across a table, over-the-shoulder, or any second person/face in frame (multiple faces cause identity cloning). Alternate single medium close-ups: character A looking slightly off-camera right, character B looking slightly off-camera left.";
+        }
 
         $sysPrompt = "You are a concise film director and screenwriter for short AI video shots (3 to 5 seconds per shot).\n"
             . "Return ONLY valid JSON with no markdown or extra text, matching this exact schema:\n"
-            . "{\"titulo\":\"short scene title in {$idioma}\",\"escenario\":\"1 concise sentence in English describing ONLY the fixed background location, lighting and color palette (NO character names and NO shot framing)\",\"tomas\":[{\"cast_id\":\"ID\",\"dialogo\":\"spoken line in {$idioma} (6 to 16 words max)\",\"accion\":\"concise visual direction in English for THIS single character only: shot framing, gaze, speaking action and subtle gesture\",\"emocion\":\"calm\"}]}\n"
+            . "{\"titulo\":\"short scene title in {$idioma}\",\"escenario\":\"1 concise sentence in English describing ONLY the fixed background location, lighting and color palette (NO character names and NO shot framing)\",\"tomas\":[{\"cast_id\":\"ID\",\"extra_cast_ids\":[],\"dialogo\":\"spoken line in {$idioma} (6 to 16 words max)\",\"accion\":\"concise visual direction in English: shot framing, gaze, speaking action and subtle gesture\",\"emocion\":\"calm\"}]}\n"
             . "Rules:\n"
             . "1. Output exactly {$num_tomas} items in \"tomas\".\n"
-            . "2. Use ONLY the provided cast_id values. Do NOT repeat the character appearance description inside \"accion\" (it is prepended automatically).\n"
+            . "2. Use ONLY the provided cast_id values in \"cast_id\" and \"extra_cast_ids\". Do NOT repeat the character appearance description inside \"accion\" (it is prepended automatically).\n"
             . $reglaDialogo . "\n"
-            . "4. ACTIVE SPEAKING CUE: Whenever \"dialogo\" is not empty, \"accion\" MUST explicitly describe the on-screen character actively speaking (e.g. 'speaking warmly to the camera with natural lip movement'), NEVER a passive silent pose.\n"
+            . "4. ACTIVE SPEAKING CUE: Whenever \"dialogo\" is not empty, \"accion\" MUST explicitly describe the speaking character actively speaking (e.g. 'speaking warmly with natural lip movement'), NEVER a passive silent pose.\n"
             . "5. Keep every \"dialogo\" short and natural so it fits within 3-5 seconds of speech in {$idioma}.\n"
             . "6. Allowed values for \"emocion\": calm, happy, sad, angry, surprised.";
 
         $userPrompt = "Available characters:\n" . implode("\n", $castLines) . "\n\nScene idea:\n" . $idea;
 
+        $esModeloRazonamiento = (bool)preg_match('/(?:deepseek|qwq|(?<![a-z0-9])r1(?![a-z0-9])|think|reason)/i', $llm_model);
+
         $payload = [
             'model'    => $llm_model,
             'stream'   => false,
-            'format'   => 'json',
             'messages' => [
                 ['role' => 'system', 'content' => $sysPrompt],
                 ['role' => 'user', 'content' => $userPrompt]
@@ -460,6 +472,9 @@ switch ($action) {
                 'temperature' => 0.7
             ]
         ];
+        if (!$esModeloRazonamiento) {
+            $payload['format'] = 'json';
+        }
 
         $en_cpu = false;
         if (function_exists('protegerPayloadOllamaVram')) {
@@ -490,8 +505,11 @@ switch ($action) {
         $content = (string)($resp['message']['content'] ?? ($resp['response'] ?? ''));
 
         $content = preg_replace('/<think>[\s\S]*?<\/think>/i', '', $content);
+        if (stripos($content, '</think>') !== false) {
+            $content = preg_replace('/^[\s\S]*?<\/think>/i', '', $content);
+        }
         $content = preg_replace('/^```(?:json)?\s*|\s*```$/im', '', trim($content));
-
+		
         $parsed = json_decode($content, true);
         if (!is_array($parsed) || empty($parsed['tomas'])) {
             if (preg_match('/\{[\s\S]*\}/', $content, $m)) {
@@ -504,15 +522,37 @@ switch ($action) {
             exit();
         }
 
+        $resolverCastId = function ($rawVal) use ($validIds, $nameToId) {
+            $val = trim((string)$rawVal);
+            if ($val === '') return '';
+            if (in_array($val, $validIds, true)) return $val;
+            $low = mb_strtolower($val, 'UTF-8');
+            return $nameToId[$low] ?? '';
+        };
+
         $escenario = trim((string)($parsed['escenario'] ?? ''));
         $emocionesValidas = ['calm', 'happy', 'sad', 'angry', 'surprised'];
         $tomasOut = [];
         foreach (array_slice($parsed['tomas'], 0, $num_tomas) as $idx => $t) {
             if (!is_array($t)) continue;
-            $cid = (string)($t['cast_id'] ?? '');
-            if (!in_array($cid, $validIds, true)) {
+            $cid = $resolverCastId($t['cast_id'] ?? '');
+            if ($cid === '') {
                 $cid = $validIds[$idx % count($validIds)];
             }
+
+            $extraIds = [];
+            if ($usarMultiActor && isset($t['extra_cast_ids'])) {
+                $rawExtras = is_array($t['extra_cast_ids'])
+                    ? $t['extra_cast_ids']
+                    : explode(',', (string)$t['extra_cast_ids']);
+                foreach ($rawExtras as $ex) {
+                    $exId = $resolverCastId($ex);
+                    if ($exId !== '' && $exId !== $cid && !in_array($exId, $extraIds, true)) {
+                        $extraIds[] = $exId;
+                    }
+                }
+            }
+
             $emo = strtolower(trim((string)($t['emocion'] ?? 'calm')));
             if (!in_array($emo, $emocionesValidas, true)) $emo = 'calm';
 
@@ -525,16 +565,12 @@ switch ($action) {
             }
 
             $tomasOut[] = [
-                'cast_id' => $cid,
-                'dialogo' => trim((string)($t['dialogo'] ?? '')),
-                'accion'  => $acc,
-                'emocion' => $emo
+                'cast_id'        => $cid,
+                'extra_cast_ids' => $extraIds,
+                'dialogo'        => trim((string)($t['dialogo'] ?? '')),
+                'accion'         => $acc,
+                'emocion'        => $emo
             ];
-        }
-
-        if (empty($tomasOut)) {
-            echo json_encode(['error' => __('est_err_ollama_json') ?? 'Ollama no devolvió un guion JSON válido. Prueba de nuevo o cambia de modelo.']);
-            exit();
         }
 
         echo json_encode([

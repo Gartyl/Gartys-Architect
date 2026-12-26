@@ -1,5 +1,5 @@
 // ==============================================================================
-// --- ESTUDIO DE PERSONAJE Y ESCENAS (FASE 3 COMPLETA + MULTI-ACTOR) ---
+// --- ESTUDIO DE PERSONAJE Y ESCENAS (v1.2.9 BLOQUE A) ---
 // ==============================================================================
 (function () {
     const state = {
@@ -21,6 +21,9 @@
         tomaIdx: 0,
         ocupado: false,
         colaActiva: false,
+        seqPlaying: false,
+        seqQueue: [],
+        seqPos: 0,
         pollTimer: null,
         pollReject: null,
         activePromptId: '',
@@ -45,6 +48,37 @@
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
+    }
+	
+	function generarTituloAutoEscena() {
+        const now = new Date();
+        const dd = String(now.getDate()).padStart(2, '0');
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mi = String(now.getMinutes()).padStart(2, '0');
+        const prefijo = _eLang('est_auto_scene_prefix', 'Escena');
+        return `${prefijo} ${dd}/${mm} ${hh}:${mi}`;
+    }
+	
+	function sanitizarNombreArchivo(str) {
+        const limpio = String(str || '')
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-zA-Z0-9_-]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 60);
+        return limpio || 'escena_estudio';
+    }
+
+    function descargarTextoArchivo(contenido, nombreArchivo, mimeType) {
+        const blob = new Blob([contenido], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombreArchivo;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function crearErrorCancelado() {
@@ -106,6 +140,26 @@
             });
         }
         return ids.map(id => buscarPersonaje(id)).filter(Boolean);
+    }
+	
+	function construirPrefijosCast(personajesToma) {
+        const esMulti = personajesToma.length > 1;
+        const partes = [];
+        personajesToma.forEach(ch => {
+            if (!ch || !ch.trigger_prompt) return;
+            const tr = ch.trigger_prompt.trim().replace(/\.+$/, '');
+            if (!tr) return;
+            const nombre = String(ch.nombre || '').trim();
+            let linea = tr;
+            if (esMulti && nombre) {
+                const reNombre = new RegExp('^' + nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[:,-]', 'i');
+                if (!reNombre.test(tr)) {
+                    linea = `${nombre}: ${tr}`;
+                }
+            }
+            if (!partes.includes(linea)) partes.push(linea);
+        });
+        return partes;
     }
 
     function listarRefsDisponibles(p) {
@@ -207,6 +261,15 @@
             const nameEl = document.createElement('span');
             nameEl.textContent = p.nombre;
             chip.appendChild(nameEl);
+
+            const swap = document.createElement('button');
+            swap.type = 'button';
+            swap.className = 'btn btn-link text-warning p-0 ms-1 lh-1 text-decoration-none';
+            swap.style.fontSize = '0.74rem';
+            swap.title = _eLang('est_extra_cast_swap_title', 'Convertir en hablante principal (intercambiar voz)');
+            swap.innerHTML = '<i class="bi bi-arrow-left-right"></i>';
+            swap.onclick = () => EstudioMVP.intercambiarHablante(p.id);
+            chip.appendChild(swap);
 
             const rm = document.createElement('button');
             rm.type = 'button';
@@ -467,6 +530,121 @@
         actualizarBotonPlayBgm(false);
     }
 
+    function actualizarBotonPreviewSeq(activo) {
+        const btn = $('estBtnPreviewSeq');
+        if (!btn) return;
+        btn.classList.toggle('btn-danger', activo);
+        btn.classList.toggle('btn-outline-light', !activo);
+        btn.innerHTML = activo
+            ? `<i class="bi bi-stop-fill"></i> ${_esc(_eLang('est_btn_stop_seq', 'Detener'))}`
+            : `<i class="bi bi-play-btn"></i> ${_esc(_eLang('est_btn_preview_seq', 'Previa'))}`;
+    }
+
+    function limpiarEventosSeqVideo() {
+        const vp = $('estVideoPlayer');
+        if (!vp) return;
+        vp.onloadedmetadata = null;
+        vp.ontimeupdate = null;
+        vp.onended = null;
+        vp.onerror = null;
+    }
+
+    function detenerPreviewSecuencia(silencioso = true) {
+        const estabaActiva = state.seqPlaying;
+        state.seqPlaying = false;
+        state.seqQueue = [];
+        state.seqPos = 0;
+        limpiarEventosSeqVideo();
+        actualizarBotonPreviewSeq(false);
+        if (estabaActiva) {
+            const vp = $('estVideoPlayer');
+            if (vp && typeof vp.pause === 'function') vp.pause();
+            if (!silencioso) {
+                setStatus(
+                    `<i class="bi bi-stop-circle text-info"></i> ${_esc(_eLang('est_seq_status_stopped', 'Previsualización de secuencia detenida.'))}`,
+                    'secondary',
+                    false
+                );
+            }
+        }
+    }
+
+    function reproducirPasoSecuencia() {
+        if (!state.seqPlaying) return;
+        if (state.seqPos >= state.seqQueue.length) {
+            const total = state.seqQueue.length;
+            detenerPreviewSecuencia(true);
+            const msgDone = _eLang('est_seq_status_done', 'Previsualización de secuencia completada ({total} tomas).')
+                .replace('{total}', String(total));
+            setStatus(`<i class="bi bi-check-circle-fill text-success"></i> ${_esc(msgDone)}`, 'success', false);
+            return;
+        }
+
+        const item = state.seqQueue[state.seqPos];
+        const toma = state.tomas[item.idx];
+        if (!toma || !toma.video_file) {
+            state.seqPos++;
+            reproducirPasoSecuencia();
+            return;
+        }
+
+        state.tomaIdx = item.idx;
+        cargarTomaEnFormulario();
+
+        const vp = $('estVideoPlayer');
+        if (!vp) {
+            detenerPreviewSecuencia(true);
+            return;
+        }
+
+        limpiarEventosSeqVideo();
+
+        const trimStart = Math.max(0, parseFloat(toma.trim_start) || 0);
+        const trimEnd = Math.max(0, parseFloat(toma.trim_end) || 0);
+        const pasoActual = state.seqPos;
+        let iniciado = false;
+
+        const avanzar = () => {
+            if (!state.seqPlaying || state.seqPos !== pasoActual) return;
+            limpiarEventosSeqVideo();
+            state.seqPos++;
+            reproducirPasoSecuencia();
+        };
+
+        const msgPlay = _eLang('est_seq_status_playing', 'Previsualizando secuencia: Toma #{shot} ({cur}/{total})...')
+            .replace('{shot}', String(item.idx + 1))
+            .replace('{cur}', String(pasoActual + 1))
+            .replace('{total}', String(state.seqQueue.length));
+        setStatus(`<i class="bi bi-play-circle-fill text-info"></i> ${_esc(msgPlay)}`, 'info', false);
+
+        const iniciarEnTrim = () => {
+            if (iniciado || !state.seqPlaying || state.seqPos !== pasoActual) return;
+            iniciado = true;
+            const dur = isFinite(vp.duration) ? vp.duration : 0;
+            const target = (trimStart > 0 && (dur === 0 || trimStart < dur - 0.1)) ? trimStart : 0;
+            try { vp.currentTime = target; } catch (_) {}
+            vp.play().catch(() => {});
+        };
+
+        vp.onloadedmetadata = iniciarEnTrim;
+        vp.ontimeupdate = () => {
+            if (!state.seqPlaying || state.seqPos !== pasoActual) return;
+            if (trimEnd > 0 && isFinite(vp.duration) && vp.duration > 0) {
+                const limite = Math.max(trimStart + 0.1, vp.duration - trimEnd);
+                if (vp.currentTime >= limite) {
+                    vp.pause();
+                    avanzar();
+                }
+            }
+        };
+        vp.onended = avanzar;
+        vp.onerror = avanzar;
+
+        if (vp.readyState >= 1) {
+            iniciarEnTrim();
+        }
+    }
+
     function obtenerDimensionesYFps() {
         const w = parseInt($('estWidth')?.value || '', 10) || 768;
         const h = parseInt($('estHeight')?.value || '', 10) || 512;
@@ -586,7 +764,8 @@
         [
             'estBtnGenerarVoz', 'estBtnLanzarVideo', 'estBtnMontar',
             'estBtnGenerarGuion', 'estBtnGuardarEscena', 'estBtnDuplicarEscena',
-            'estBtnGenFrame0', 'estBtnAnimatic', 'estBtnTraducirAccion'
+            'estBtnGenFrame0', 'estBtnAnimatic', 'estBtnTraducirAccion',
+            'estBtnPreviewSeq', 'estBtnImportJson'
         ].forEach(id => {
             const el = $(id);
             if (el) el.disabled = flag;
@@ -876,7 +1055,7 @@
             tts_engine: $('estTtsEngine')?.value || 'minimax',
             idioma: $('estIdioma')?.value || 'Spanish',
             wav2lip: !!$('estCheckWav2Lip')?.checked,
-            // Fase 3C Postproducción
+            // Postproducción
             pp_trans: $('estPpTrans')?.value || 'none',
             pp_trans_dur: ($('estPpTransDur')?.value || '0.4').trim(),
             pp_bgm_file: $('estPpBgmSelect')?.value || '',
@@ -890,6 +1069,7 @@
 
     function aplicarConfigEscena(cfg) {
         if (!cfg || typeof cfg !== 'object') return;
+        detenerPreviewSecuencia(true);
         detenerPreviewBgm();
         if ($('estShowAllModels')) $('estShowAllModels').checked = !!cfg.show_all_models;
         poblarSelectModelos();
@@ -935,7 +1115,7 @@
         if (cfg.modo === 'voz_primero' && $('estModoVozPrimero')) $('estModoVozPrimero').checked = true;
         else if ($('estModoNativo')) $('estModoNativo').checked = true;
 
-        // Postproducción 3C
+        // Postproducción
         if ($('estPpTrans')) $('estPpTrans').value = cfg.pp_trans || 'none';
         if ($('estPpTransDur')) $('estPpTransDur').value = cfg.pp_trans_dur || '0.4';
         if ($('estPpBgmSelect')) {
@@ -1186,6 +1366,8 @@
 
         const esUnica = state.tomas.length <= 1;
         strip.innerHTML = '';
+        let activeCardEl = null;
+
         state.tomas.forEach((t, idx) => {
             const p = buscarPersonaje(t.cast_id);
             const activa = idx === state.tomaIdx;
@@ -1249,7 +1431,12 @@
                 </div>
             `;
             strip.appendChild(card);
+            if (activa) activeCardEl = card;
         });
+
+        if (activeCardEl && state.seqPlaying) {
+            activeCardEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+        }
     }
 
     function asegurarWebSocketComfy() {
@@ -1316,6 +1503,33 @@
 
         limpiarLivePreview() {
             desactivarLivePreview();
+        },
+
+        togglePreviewSecuencia() {
+            if (state.seqPlaying) {
+                detenerPreviewSecuencia(false);
+                return;
+            }
+            if (state.ocupado) return;
+
+            const lista = state.tomas
+                .map((t, idx) => ({ idx, video: t.video_file }))
+                .filter(x => !!x.video);
+
+            if (!lista.length) {
+                return mostrarAlerta(
+                    'warning',
+                    _eLang('est_swal_warn_title', 'Atención'),
+                    _eLang('est_seq_warn_no_videos', 'No hay tomas con vídeo renderizado para previsualizar en secuencia.')
+                );
+            }
+
+            detenerPreviewBgm();
+            state.seqPlaying = true;
+            state.seqQueue = lista;
+            state.seqPos = 0;
+            actualizarBotonPreviewSeq(true);
+            reproducirPasoSecuencia();
         },
 
         async cancelarRender() {
@@ -1623,10 +1837,30 @@
             this.marcarCambios();
         },
 
-        onSelectEscena() {
-            if (state.ocupado) return;
+        async onSelectEscena() {
+            const sel = $('estSelectEscena');
+            const id = parseInt(sel?.value || '0', 10);
+            if (state.ocupado) {
+                if (sel) sel.value = String(state.escenaId || 0);
+                return;
+            }
+            if (id === state.escenaId) return;
+
+            if (state.dirty) {
+                const ok = await confirmarAccion(
+                    _eLang('est_confirm_dirty_title', 'Tienes cambios sin guardar'),
+                    _eLang('est_confirm_dirty_txt', 'Hay modificaciones sin guardar en la escena actual que se perderán. ¿Continuar igualmente?'),
+                    _eLang('est_btn_confirm_discard', 'Sí, descartar cambios'),
+                    '#dc3545'
+                );
+                if (!ok) {
+                    if (sel) sel.value = String(state.escenaId || 0);
+                    return;
+                }
+            }
+
+            detenerPreviewSecuencia(true);
             detenerPreviewBgm();
-            const id = parseInt($('estSelectEscena')?.value || '0', 10);
             if (!id) {
                 state.escenaId = 0;
                 state.videoFinal = '';
@@ -1659,6 +1893,7 @@
 
         duplicarEscena() {
             if (state.ocupado) return;
+            detenerPreviewSecuencia(true);
             const baseTitulo = ($('estTituloEscena')?.value || '').trim() || _eLang('est_default_scene_title', 'Escena sin título');
             const sufijo = _eLang('est_copy_suffix', ' (copia)');
             state.escenaId = 0;
@@ -1686,10 +1921,234 @@
             actualizarBotonesEscena();
             setStatus(`<i class="bi bi-copy text-info"></i> ${_esc(_eLang('est_msg_scene_duplicated', 'Escena duplicada como nueva plantilla sin guardar.'))}`, 'info', false);
         },
+		
+		exportarEscenaJson() {
+            const titulo = ($('estTituloEscena')?.value || '').trim() || generarTituloAutoEscena();
+            const sinopsis = ($('estIdeaEscena')?.value || '').trim();
+
+            const castMap = {};
+            state.tomas.forEach(t => {
+                obtenerPersonajesToma(t).forEach(p => {
+                    castMap[String(p.id)] = p.nombre || '';
+                });
+            });
+
+            const tomasLimpias = state.tomas.map(t => {
+                const copia = Object.assign({}, t);
+                if (copia.audio_meta && typeof copia.audio_meta === 'object') {
+                    const metaLimpia = Object.assign({}, copia.audio_meta);
+                    delete metaLimpia.audio_mp3_b64;
+                    copia.audio_meta = metaLimpia;
+                }
+                return copia;
+            });
+
+            const paquete = {
+                schema: 'gartys-architect-scene',
+                version: 1,
+                exported_at: new Date().toISOString(),
+                titulo,
+                sinopsis,
+                cast_map: castMap,
+                config: recogerConfigEscena(),
+                video_final: state.videoFinal || '',
+                srt_final: state.srtFinal || '',
+                tomas: tomasLimpias
+            };
+
+            const fileName = sanitizarNombreArchivo(titulo) + '.json';
+            descargarTextoArchivo(JSON.stringify(paquete, null, 2), fileName, 'application/json;charset=utf-8');
+
+            const msg = _eLang('est_msg_json_exported', 'Escena exportada como {file}.').replace('{file}', fileName);
+            setStatus(`<i class="bi bi-filetype-json text-info"></i> ${_esc(msg)}`, 'info', false);
+        },
+
+        abrirImportarJson() {
+            if (state.ocupado) return;
+            $('estImportJsonInput')?.click();
+        },
+
+        async importarEscenaJson(input) {
+            const file = input?.files?.[0];
+            if (input) input.value = '';
+            if (!file || state.ocupado) return;
+
+            if (state.dirty) {
+                const ok = await confirmarAccion(
+                    _eLang('est_confirm_dirty_title', 'Tienes cambios sin guardar'),
+                    _eLang('est_confirm_dirty_txt', 'Hay modificaciones sin guardar en la escena actual que se perderán. ¿Continuar igualmente?'),
+                    _eLang('est_btn_confirm_discard', 'Sí, descartar cambios'),
+                    '#dc3545'
+                );
+                if (!ok) return;
+            }
+
+            try {
+                const raw = await file.text();
+                const data = JSON.parse(raw);
+                if (!data || typeof data !== 'object' || !Array.isArray(data.tomas) || !data.tomas.length) {
+                    throw new Error(_eLang('est_err_json_invalid', "El archivo no es una escena válida de Garty's Architect."));
+                }
+
+                const castMap = (data.cast_map && typeof data.cast_map === 'object') ? data.cast_map : {};
+                let castFallbackCount = 0;
+
+                const resolverCastLocal = (origId) => {
+                    const sid = String(origId || '').trim();
+                    if (!sid) return { id: '', remapped: false, found: false };
+
+                    const exact = buscarPersonaje(sid);
+                    const expectedName = String(castMap[sid] || '').trim().toLowerCase();
+                    if (exact && (!expectedName || String(exact.nombre || '').trim().toLowerCase() === expectedName)) {
+                        return { id: String(exact.id), remapped: false, found: true };
+                    }
+                    if (expectedName) {
+                        const byName = state.personajes.find(p => String(p.nombre || '').trim().toLowerCase() === expectedName);
+                        if (byName) return { id: String(byName.id), remapped: false, found: true };
+                    }
+                    if (exact) {
+                        return { id: String(exact.id), remapped: false, found: true };
+                    }
+                    return { id: '', remapped: true, found: false };
+                };
+
+                const tomasImportadas = data.tomas.map(rawShot => {
+                    const base = nuevaTomaVacia();
+                    const shot = Object.assign(base, rawShot && typeof rawShot === 'object' ? rawShot : {});
+
+                    const resMain = resolverCastLocal(shot.cast_id);
+                    if (resMain.found) {
+                        shot.cast_id = resMain.id;
+                    } else {
+                        shot.cast_id = state.personajes[0] ? String(state.personajes[0].id) : '';
+                        shot.selected_refs = null;
+                        shot.selected_loras = null;
+                        if (rawShot && rawShot.cast_id) castFallbackCount++;
+                    }
+
+                    const extrasIn = Array.isArray(shot.extra_cast_ids) ? shot.extra_cast_ids : [];
+                    const extrasOut = [];
+                    extrasIn.forEach(eid => {
+                        const resEx = resolverCastLocal(eid);
+                        if (resEx.found && resEx.id !== shot.cast_id && !extrasOut.includes(resEx.id)) {
+                            extrasOut.push(resEx.id);
+                        } else if (!resEx.found && eid) {
+                            castFallbackCount++;
+                        }
+                    });
+                    shot.extra_cast_ids = extrasOut;
+                    return shot;
+                });
+
+                detenerPreviewSecuencia(true);
+                detenerPreviewBgm();
+
+                state.escenaId = 0;
+                state.videoFinal = String(data.video_final || '');
+                state.srtFinal = String(data.srt_final || (data.config && data.config.srt_final) || '');
+                state.tomas = tomasImportadas;
+                state.tomaIdx = 0;
+                state.dirty = true;
+
+                if ($('estTituloEscena')) $('estTituloEscena').value = String(data.titulo || '');
+                if ($('estIdeaEscena')) $('estIdeaEscena').value = String(data.sinopsis || '');
+                if (data.config && typeof data.config === 'object') {
+                    aplicarConfigEscena(data.config);
+                }
+                cargarTomaEnFormulario();
+                actualizarBotonesEscena();
+
+                let msg = _eLang('est_msg_json_imported', 'Escena importada ({num} tomas) lista para editar o guardar.')
+                    .replace('{num}', String(state.tomas.length));
+                if (castFallbackCount > 0) {
+                    msg += _eLang('est_msg_json_cast_fallback', ' ({count} asignación(es) de Cast no existían en este equipo y se reasignaron).')
+                        .replace('{count}', String(castFallbackCount));
+                }
+                setStatus(`<i class="bi bi-upload text-success"></i> ${_esc(msg)}`, 'success', false);
+            } catch (e) {
+                mostrarAlerta('error', _eLang('est_swal_err_title', 'Error en Estudio'), e.message);
+            }
+        },
+
+        async copiarGuionTexto() {
+            const titulo = ($('estTituloEscena')?.value || '').trim() || _eLang('est_default_scene_title', 'Escena sin título');
+            const sinopsis = ($('estIdeaEscena')?.value || '').trim();
+            const { width, height, fps } = obtenerDimensionesYFps();
+            const mod = modeloSeleccionado();
+
+            const lineas = [];
+            lineas.push(`=== ${titulo.toUpperCase()} ===`);
+            if (sinopsis) lineas.push(`${_eLang('est_txt_synopsis', 'Sinopsis')}: ${sinopsis}`);
+            lineas.push(`${mod ? mod.etiqueta : '—'} | ${width}x${height} @ ${fps}fps | ${state.tomas.length}`);
+            lineas.push('');
+
+            state.tomas.forEach((t, idx) => {
+                const chars = obtenerPersonajesToma(t);
+                const mainName = chars[0] ? chars[0].nombre : '—';
+                const extrasNames = chars.slice(1).map(c => c.nombre).filter(Boolean);
+                const emo = t.emocion || 'calm';
+
+                const cab = _eLang('est_txt_shot_label', 'TOMA #{num}').replace('{num}', String(idx + 1));
+                let meta = `${cab} — ${mainName}`;
+                if (extrasNames.length) {
+                    meta += ` (${_eLang('est_txt_with_cast', 'Con')}: ${extrasNames.join(', ')})`;
+                }
+                meta += ` [${_eLang('est_txt_emotion_label', 'Emoción')}: ${emo}]`;
+                lineas.push(meta);
+
+                if ((t.accion || '').trim()) {
+                    lineas.push(`  ${_eLang('est_txt_direction_label', 'Dirección')}: ${t.accion.trim()}`);
+                }
+                if ((t.dialogo || '').trim()) {
+                    lineas.push(`  ${_eLang('est_txt_dialogue_label', 'Diálogo')}: "${t.dialogo.trim()}"`);
+                }
+                lineas.push('');
+            });
+
+            const texto = lineas.join('\n').trim() + '\n';
+
+            let copiado = false;
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(texto);
+                    copiado = true;
+                }
+            } catch (_) {}
+
+            if (!copiado) {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = texto;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    copiado = document.execCommand('copy');
+                    ta.remove();
+                } catch (_) {}
+            }
+
+            if (copiado) {
+                setStatus(
+                    `<i class="bi bi-clipboard-check text-success"></i> ${_esc(_eLang('est_msg_script_copied', 'Guion copiado al portapapeles en texto limpio.'))}`,
+                    'success',
+                    false
+                );
+            } else {
+                const fileName = sanitizarNombreArchivo(titulo) + '_guion.txt';
+                descargarTextoArchivo(texto, fileName, 'text/plain;charset=utf-8');
+                const msg = _eLang('est_msg_script_downloaded', 'Guion descargado como {file}.').replace('{file}', fileName);
+                setStatus(`<i class="bi bi-file-earmark-text text-info"></i> ${_esc(msg)}`, 'info', false);
+            }
+        },
 
         async guardarEscena(silencioso = false) {
             try {
-                const titulo = ($('estTituloEscena')?.value || '').trim() || _eLang('est_default_scene_title', 'Escena sin título');
+                let titulo = ($('estTituloEscena')?.value || '').trim();
+                if (!titulo) {
+                    titulo = generarTituloAutoEscena();
+                    if ($('estTituloEscena')) $('estTituloEscena').value = titulo;
+                }
                 const sinopsis = ($('estIdeaEscena')?.value || '').trim();
                 const res = await postForm({
                     action: 'estudio_guardar_escena',
@@ -1734,6 +2193,7 @@
                 _eLang('est_confirm_del_scene_txt', 'Se borrará de la base de datos. Los vídeos ya renderizados seguirán en tu galería.')
             );
             if (!ok) return;
+            detenerPreviewSecuencia(true);
             detenerPreviewBgm();
 
             try {
@@ -1770,6 +2230,21 @@
             if (!llm) return mostrarAlerta('warning', _eLang('est_swal_warn_title', 'Atención'), _eLang('est_warn_no_llm', 'Selecciona un modelo de texto Ollama para escribir el guion.'));
             if (!idsElegidos.length) return mostrarAlerta('warning', _eLang('est_swal_warn_title', 'Atención'), _eLang('est_warn_no_cast_script', 'Marca al menos un personaje de Cast para la escena.'));
 
+            const tieneContenidoPrevio = state.dirty && state.tomas.some(t =>
+                t.video_file || (t.dialogo || '').trim() || (t.accion || '').trim()
+            );
+            if (tieneContenidoPrevio) {
+                const ok = await confirmarAccion(
+                    _eLang('est_confirm_dirty_title', 'Tienes cambios sin guardar'),
+                    _eLang('est_confirm_dirty_txt', 'Hay modificaciones sin guardar en la escena actual que se perderán. ¿Continuar igualmente?'),
+                    _eLang('est_btn_confirm_discard', 'Sí, descartar cambios'),
+                    '#dc3545'
+                );
+                if (!ok) return;
+            }
+
+            detenerPreviewSecuencia(true);
+
             const charsPayload = idsElegidos.map(id => {
                 const p = buscarPersonaje(id);
                 return p ? { id: String(p.id), nombre: p.nombre, trigger_prompt: p.trigger_prompt || '' } : null;
@@ -1786,6 +2261,7 @@
                     idea,
                     num_tomas: String(numTomas),
                     idioma: $('estIdioma')?.value || 'Spanish',
+                    permitir_multi_actor: $('estGuionMultiActor')?.checked ? '1' : '0',
                     personajes_json: JSON.stringify(charsPayload)
                 });
 
@@ -1795,6 +2271,9 @@
 
                 state.tomas = res.tomas.map(t => {
                     const shot = nuevaTomaVacia(String(t.cast_id || ''));
+                    shot.extra_cast_ids = Array.isArray(t.extra_cast_ids)
+                        ? t.extra_cast_ids.map(String).filter(id => id && id !== String(shot.cast_id))
+                        : [];
                     shot.dialogo = t.dialogo || '';
                     shot.accion = t.accion || '';
                     shot.emocion = t.emocion || 'calm';
@@ -1824,11 +2303,13 @@
 
         seleccionarToma(idx) {
             if (idx < 0 || idx >= state.tomas.length) return;
+            detenerPreviewSecuencia(true);
             state.tomaIdx = idx;
             cargarTomaEnFormulario();
         },
 
         seleccionarVersionToma(filename) {
+            detenerPreviewSecuencia(true);
             const t = tomaActiva();
             t.video_file = filename;
             this.marcarCambios();
@@ -1837,6 +2318,7 @@
         },
 
         agregarToma(copiarPersonaje = true) {
+            detenerPreviewSecuencia(true);
             const act = tomaActiva();
             const nueva = nuevaTomaVacia(copiarPersonaje ? act.cast_id : '');
             state.tomas.push(nueva);
@@ -1846,6 +2328,7 @@
         },
 
         duplicarToma(idx) {
+            detenerPreviewSecuencia(true);
             const orig = state.tomas[idx];
             if (!orig) return;
             const copia = Object.assign(nuevaTomaVacia(orig.cast_id), {
@@ -1870,6 +2353,7 @@
         },
 
         moverToma(idx, delta) {
+            detenerPreviewSecuencia(true);
             const dst = idx + delta;
             if (dst < 0 || dst >= state.tomas.length) return;
             const [item] = state.tomas.splice(idx, 1);
@@ -1880,6 +2364,7 @@
         },
 
         async eliminarToma(idx) {
+            detenerPreviewSecuencia(true);
             if (state.tomas.length <= 1) {
                 const t = state.tomas[0];
                 const tieneAlgo = !!(t && (t.dialogo || t.accion || t.video_file || t.audio_file || t.frame0_file || t.frame0_dataUrl));
@@ -1950,6 +2435,41 @@
             renderizarSelectorRefs(t);
             renderizarSelectorLoras(t);
             renderizarTimeline();
+        },
+
+        intercambiarHablante(extraId) {
+            const t = tomaActiva();
+            const nuevoId = String(extraId || '').trim();
+            const anteriorId = String(t.cast_id || '').trim();
+            if (!nuevoId || nuevoId === anteriorId) return;
+            const pNuevo = buscarPersonaje(nuevoId);
+            if (!pNuevo) return;
+
+            if (!Array.isArray(t.extra_cast_ids)) t.extra_cast_ids = [];
+            const idx = t.extra_cast_ids.map(String).indexOf(nuevoId);
+            if (idx >= 0) {
+                if (anteriorId) t.extra_cast_ids.splice(idx, 1, anteriorId);
+                else t.extra_cast_ids.splice(idx, 1);
+            } else if (anteriorId && !t.extra_cast_ids.map(String).includes(anteriorId)) {
+                t.extra_cast_ids.push(anteriorId);
+            }
+
+            t.cast_id = nuevoId;
+            t.audio_file = '';
+            t.audio_meta = null;
+            if ($('estSelectCast')) $('estSelectCast').value = nuevoId;
+
+            this.marcarCambios();
+            renderizarBadgesPersonaje(pNuevo);
+            renderizarCastExtra(t);
+            renderizarSelectorRefs(t);
+            renderizarSelectorLoras(t);
+            if (!t.video_file) renderizarVisorParaToma(t, false);
+            renderizarTimeline();
+
+            const msg = _eLang('est_msg_speaker_swapped', 'Hablante principal cambiado a {name} (referencias y LoRAs conservados).')
+                .replace('{name}', pNuevo.nombre);
+            setStatus(`<i class="bi bi-arrow-left-right text-warning"></i> ${_esc(msg)}`, 'info', false);
         },
 
         quitarCastExtra(id) {
@@ -2116,6 +2636,7 @@
         onUploadStartFrame(input) {
             const file = input?.files?.[0];
             if (!file) return;
+            detenerPreviewSecuencia(true);
             const t = tomaActiva();
             const reader = new FileReader();
             reader.onload = () => {
@@ -2148,6 +2669,7 @@
 
         async generarFrame0Imagen() {
             if (state.ocupado) return;
+            detenerPreviewSecuencia(true);
             const t = tomaActiva();
             const personajesToma = obtenerPersonajesToma(t);
             const modImg = modeloImagenSeleccionado();
@@ -2157,13 +2679,7 @@
             }
 
             const accion = (t.accion || '').trim();
-            const partesPrompt = [];
-            personajesToma.forEach(ch => {
-                if (ch && ch.trigger_prompt) {
-                    const tr = ch.trigger_prompt.trim().replace(/\.+$/, '');
-                    if (tr && !partesPrompt.includes(tr)) partesPrompt.push(tr);
-                }
-            });
+            const partesPrompt = construirPrefijosCast(personajesToma);
             if (accion) partesPrompt.push(accion.replace(/\.+$/, ''));
             const promptFinal = partesPrompt.length ? (partesPrompt.join('. ') + '.') : '';
 
@@ -2289,9 +2805,7 @@
                 renderizarVisorParaToma(t, false, true);
                 renderizarTimeline();
 
-                if (state.escenaId > 0) {
-                    this.guardarEscena(true);
-                }
+                await this.guardarEscena(true);
 
                 setStatus(
                     `<i class="bi bi-check-circle-fill text-success"></i> ${_esc(_eLang('est_status_f0_ready', 'Frame 0 generado y fijado en la toma: '))}<b>${_esc(adopt.filename)}</b>`,
@@ -2317,6 +2831,7 @@
 
         async crearAnimatic() {
             if (state.ocupado) return;
+            detenerPreviewSecuencia(true);
             const t = tomaActiva();
             if (!t.frame0_file && !t.frame0_dataUrl) {
                 return mostrarAlerta('warning', _eLang('est_swal_warn_title', 'Atención'), _eLang('est_warn_need_frame0', 'Primero genera o sube un Frame 0 para esta toma.'));
@@ -2359,9 +2874,7 @@
                 renderizarVisorParaToma(t, true, false);
                 renderizarTimeline();
 
-                if (state.escenaId > 0) {
-                    this.guardarEscena(true);
-                }
+                await this.guardarEscena(true);
 
                 setStatus(
                     `<i class="bi bi-check-circle-fill text-success"></i> ${_esc(_eLang('est_status_animatic_ok', 'Animatic completado y añadido al timeline: '))}<b>${_esc(res.filename)}</b>`,
@@ -2378,6 +2891,7 @@
 
         async extraerUltimoFrameSiguiente() {
             if (state.ocupado) return;
+            detenerPreviewSecuencia(true);
             const t = tomaActiva();
             if (!t.video_file) {
                 return mostrarAlerta('warning', _eLang('est_swal_warn_title', 'Atención'), _eLang('est_warn_need_video_cont', 'Rueda primero esta toma antes de extraer su último fotograma.'));
@@ -2423,6 +2937,7 @@
 
         async generarSoloVoz(enCola = false) {
             if (state.ocupado && !enCola) return false;
+            detenerPreviewSecuencia(true);
             const t = tomaActiva();
             const p = buscarPersonaje(t.cast_id);
             const dialogo = (t.dialogo || '').trim();
@@ -2519,6 +3034,7 @@
 
         async lanzarTomaVideo(enCola = false) {
             if (state.ocupado && !enCola) return false;
+            detenerPreviewSecuencia(true);
             const t = tomaActiva();
             const p = buscarPersonaje(t.cast_id);
             const personajesToma = obtenerPersonajesToma(t);
@@ -2551,13 +3067,7 @@
 
             const { width, height, fps } = obtenerDimensionesYFps();
 
-            const partesPrompt = [];
-            personajesToma.forEach(ch => {
-                if (ch && ch.trigger_prompt) {
-                    const tr = ch.trigger_prompt.trim().replace(/\.+$/, '');
-                    if (tr && !partesPrompt.includes(tr)) partesPrompt.push(tr);
-                }
-            });
+            const partesPrompt = construirPrefijosCast(personajesToma);
             if (accion) partesPrompt.push(accion.replace(/\.+$/, ''));
             if (modo === 'nativo' && dialogo && $('estCheckLipSyncCue')?.checked) {
                 partesPrompt.push('The person on screen is visibly speaking aloud with clear natural lip movement and expressive facial animation');
@@ -2724,9 +3234,7 @@
                 renderizarVisorParaToma(t, !enCola);
                 renderizarTimeline();
 
-                if (state.escenaId > 0) {
-                    this.guardarEscena(true);
-                }
+                await this.guardarEscena(true);
 
                 setStatus(
                     `<i class="bi bi-check-circle-fill text-success"></i> ${_esc(_eLang('est_status_take_done', 'Toma completada: '))}<b>${_esc(videoFile)}</b>`,
@@ -2762,6 +3270,7 @@
                 return;
             }
             if (state.ocupado) return;
+            detenerPreviewSecuencia(true);
 
             const pendientes = state.tomas
                 .map((t, i) => ({ t, i }))
@@ -2834,6 +3343,7 @@
 
         async montarEscena() {
             if (state.ocupado) return;
+            detenerPreviewSecuencia(true);
             const tomasConVideo = state.tomas.filter(t => !!t.video_file);
             if (tomasConVideo.length < 1) {
                 return mostrarAlerta('warning', _eLang('est_swal_warn_title', 'Atención'), _eLang('est_warn_need_1_video', 'Necesitas al menos 1 toma renderizada para montar la escena.'));
@@ -2886,9 +3396,7 @@
                 actualizarBotonesEscena();
                 this.verMontajeFinal();
 
-                if (state.escenaId > 0) {
-                    this.guardarEscena(true);
-                }
+                await this.guardarEscena(true);
 
                 const extraSrt = state.srtFinal ? ` (+ ${_esc(state.srtFinal)})` : '';
                 setStatus(
@@ -2906,6 +3414,7 @@
 
         verMontajeFinal() {
             if (!state.videoFinal) return;
+            detenerPreviewSecuencia(true);
             state.viendoMaster = true;
             const url = 'galeria/' + state.videoFinal;
 
@@ -2946,6 +3455,7 @@
     };
 
     function detenerReproduccion() {
+        detenerPreviewSecuencia(true);
         detenerPreviewBgm();
         ['estVideoPlayer', 'estAudioPlayer'].forEach((id) => {
             const media = $(id);

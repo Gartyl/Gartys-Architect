@@ -1763,7 +1763,7 @@ return [
     'vid_sb_translating_scene' => "Traduciendo escena {cur} de {tot}...",
 	
 	// ==============================================================================
-    // 18. ESTUDIO DE PERSONAJE (FASE 1)
+    // 18. ESTUDIO DE PERSONAJE
     // ==============================================================================
 	'est_btn_label' => "Estudio",
     'est_btn_title' => "Estudio de Personaje",
@@ -2070,4 +2070,40 @@ return [
     'est_extra_cast_voice_hint' => "El personaje principal aporta la voz si hay diálogo.",
     'est_refs_btn_first_each' => "1ª de c/u",
     'est_refs_btn_first_each_title' => "Seleccionar solo la 1ª foto de cada personaje en la toma",
+	
+	// Bloque A v1.2.9 (Previsualización encadenada, aviso dirty e intercambio de hablante)
+    'est_btn_preview_seq' => "Previa",
+    'est_btn_preview_seq_title' => "Reproducir en cadena todas las tomas ya rodadas (respetando recortes)",
+    'est_btn_stop_seq' => "Detener",
+    'est_seq_warn_no_videos' => "No hay tomas con vídeo renderizado para previsualizar en secuencia.",
+    'est_seq_status_playing' => "Previsualizando secuencia: Toma #{shot} ({cur}/{total})...",
+    'est_seq_status_done' => "Previsualización de secuencia completada ({total} tomas).",
+    'est_seq_status_stopped' => "Previsualización de secuencia detenida.",
+    'est_confirm_dirty_title' => "Tienes cambios sin guardar",
+    'est_confirm_dirty_txt' => "Hay modificaciones sin guardar en la escena actual que se perderán. ¿Continuar igualmente?",
+    'est_btn_confirm_discard' => "Sí, descartar cambios",
+    'est_extra_cast_swap_title' => "Convertir en hablante principal (intercambiar voz)",
+    'est_msg_speaker_swapped' => "Hablante principal cambiado a {name} (referencias y LoRAs conservados).",
+	'est_auto_scene_prefix' => "Escena",
+	
+	// Bloque B v1.2.9 (Guionista IA multi-actor)
+    'est_guion_multi_actor_lbl' => "Permitir planos compartidos (multi-actor)",
+    'est_guion_multi_actor_title' => "Permite que Ollama combine planos individuales y planos con 2 o más personajes juntos en la misma toma (desmárcalo para plano-contraplano estricto)",
+	
+	// Bloque C v1.2.9 (Exportar / Importar escena JSON y copiar guion)
+    'est_btn_export_json_title' => "Exportar escena como archivo .JSON",
+    'est_btn_import_json_title' => "Importar escena desde un archivo .JSON",
+    'est_btn_copy_script_title' => "Copiar guion completo en texto limpio",
+    'est_msg_json_exported' => "Escena exportada como {file}.",
+    'est_msg_json_imported' => "Escena importada ({num} tomas) lista para editar o guardar.",
+    'est_msg_json_cast_fallback' => " ({count} asignación(es) de Cast no existían en este equipo y se reasignaron).",
+    'est_err_json_invalid' => "El archivo no es una escena válida de Garty's Architect.",
+    'est_msg_script_copied' => "Guion copiado al portapapeles en texto limpio.",
+    'est_msg_script_downloaded' => "Guion descargado como {file}.",
+    'est_txt_synopsis' => "Sinopsis",
+    'est_txt_shot_label' => "TOMA #{num}",
+    'est_txt_emotion_label' => "Emoción",
+    'est_txt_with_cast' => "Con",
+    'est_txt_direction_label' => "Dirección",
+    'est_txt_dialogue_label' => "Diálogo",
 ];

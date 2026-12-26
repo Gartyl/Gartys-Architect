@@ -128,7 +128,34 @@ $_estJsDict = [
     'est_pp_warn_no_bgm_play'       => __('est_pp_warn_no_bgm_play') ?? 'Selecciona una pista de galería o sube un audio local para preescucharlo.',
     // Multi-personaje por toma
     'est_extra_cast_opt'            => __('est_extra_cast_opt') ?? '+ Añadir otro personaje...',
-    'est_extra_cast_remove'         => __('est_extra_cast_remove') ?? 'Quitar personaje de esta toma'
+    'est_extra_cast_remove'         => __('est_extra_cast_remove') ?? 'Quitar personaje de esta toma',
+    // Bloque A v1.2.9
+    'est_btn_preview_seq'           => __('est_btn_preview_seq') ?? 'Previa',
+    'est_btn_stop_seq'              => __('est_btn_stop_seq') ?? 'Detener',
+    'est_seq_warn_no_videos'        => __('est_seq_warn_no_videos') ?? 'No hay tomas con vídeo renderizado para previsualizar en secuencia.',
+    'est_seq_status_playing'        => __('est_seq_status_playing') ?? 'Previsualizando secuencia: Toma #{shot} ({cur}/{total})...',
+    'est_seq_status_done'           => __('est_seq_status_done') ?? 'Previsualización de secuencia completada ({total} tomas).',
+    'est_seq_status_stopped'        => __('est_seq_status_stopped') ?? 'Previsualización de secuencia detenida.',
+    'est_confirm_dirty_title'       => __('est_confirm_dirty_title') ?? 'Tienes cambios sin guardar',
+    'est_confirm_dirty_txt'         => __('est_confirm_dirty_txt') ?? 'Hay modificaciones sin guardar en la escena actual que se perderán. ¿Continuar igualmente?',
+    'est_btn_confirm_discard'       => __('est_btn_confirm_discard') ?? 'Sí, descartar cambios',
+    'est_extra_cast_swap_title'     => __('est_extra_cast_swap_title') ?? 'Convertir en hablante principal (intercambiar voz)',
+    'est_msg_speaker_swapped'       => __('est_msg_speaker_swapped') ?? 'Hablante principal cambiado a {name} (referencias y LoRAs conservados).',
+    'est_auto_scene_prefix'         => __('est_auto_scene_prefix') ?? 'Escena',
+    // Bloque C v1.2.9
+    'est_msg_json_exported'         => __('est_msg_json_exported') ?? 'Escena exportada como {file}.',
+    'est_msg_json_imported'         => __('est_msg_json_imported') ?? 'Escena importada ({num} tomas) lista para editar o guardar.',
+    'est_msg_json_cast_fallback'    => __('est_msg_json_cast_fallback') ?? ' ({count} asignación(es) de Cast no existían en este equipo y se reasignaron).',
+    'est_err_json_invalid'          => __('est_err_json_invalid') ?? 'El archivo no es una escena válida de Garty\'s Architect.',
+    'est_msg_script_copied'         => __('est_msg_script_copied') ?? 'Guion copiado al portapapeles en texto limpio.',
+    'est_msg_script_downloaded'     => __('est_msg_script_downloaded') ?? 'Guion descargado como {file}.',
+    'est_txt_synopsis'              => __('est_txt_synopsis') ?? 'Sinopsis',
+    'est_txt_shot_label'            => __('est_txt_shot_label') ?? 'TOMA #{num}',
+    'est_txt_emotion_label'         => __('est_txt_emotion_label') ?? 'Emoción',
+    'est_txt_with_cast'             => __('est_txt_with_cast') ?? 'Con',
+    'est_txt_direction_label'       => __('est_txt_direction_label') ?? 'Dirección',
+    'est_txt_dialogue_label'        => __('est_txt_dialogue_label') ?? 'Diálogo'
+	
 ];
 ?>
 <!-- MODAL ESTUDIO DE PERSONAJE Y ESCENAS (FASE 3 COMPLETA) -->
@@ -154,6 +181,16 @@ $_estJsDict = [
                     </button>
                     <button type="button" id="estBtnBorrarEscena" class="btn btn-sm btn-outline-danger d-none" onclick="EstudioMVP.borrarEscena()" title="<?= $_estTxt('est_btn_del_scene_title', 'Eliminar escena guardada') ?>">
                         <i class="bi bi-trash"></i>
+                    </button>
+					<button type="button" id="estBtnExportJson" class="btn btn-sm btn-outline-secondary" onclick="EstudioMVP.exportarEscenaJson()" title="<?= $_estTxt('est_btn_export_json_title', 'Exportar escena como archivo .JSON') ?>">
+                        <i class="bi bi-filetype-json"></i>
+                    </button>
+                    <button type="button" id="estBtnImportJson" class="btn btn-sm btn-outline-secondary" onclick="EstudioMVP.abrirImportarJson()" title="<?= $_estTxt('est_btn_import_json_title', 'Importar escena desde un archivo .JSON') ?>">
+                        <i class="bi bi-upload"></i>
+                    </button>
+                    <input type="file" id="estImportJsonInput" accept=".json,application/json" class="d-none" onchange="EstudioMVP.importarEscenaJson(this)">
+                    <button type="button" id="estBtnCopyScript" class="btn btn-sm btn-outline-secondary" onclick="EstudioMVP.copiarGuionTexto()" title="<?= $_estTxt('est_btn_copy_script_title', 'Copiar guion completo en texto limpio') ?>">
+                        <i class="bi bi-file-earmark-text"></i>
                     </button>
                     <button type="button" id="estBtnToggleGuion" class="btn btn-sm btn-outline-info text-nowrap" aria-expanded="false" onclick="EstudioMVP.togglePanelGuion()">
                         <i class="bi bi-stars"></i> <?= $_estTxt('est_btn_script_ai', 'Guionista IA') ?>
@@ -188,9 +225,15 @@ $_estJsDict = [
                             </button>
                         </div>
                     </div>
-                    <div class="mt-2 d-flex align-items-center flex-wrap gap-2">
+                   <div class="mt-2 d-flex align-items-center flex-wrap gap-2">
                         <span class="small text-secondary"><?= $_estTxt('est_script_lbl_cast', 'Personajes en escena:') ?></span>
                         <div id="estGuionCastChecks" class="d-flex flex-wrap gap-2"></div>
+                        <div class="form-check form-switch ms-auto mb-0 small" title="<?= $_estTxt('est_guion_multi_actor_title', 'Permite que Ollama combine planos individuales y planos con 2 o más personajes juntos en la misma toma (desmárcalo para plano-contraplano estricto)') ?>">
+                            <input class="form-check-input" type="checkbox" id="estGuionMultiActor" checked>
+                            <label class="form-check-label text-secondary" for="estGuionMultiActor">
+                                <i class="bi bi-people-fill text-info"></i> <?= $_estTxt('est_guion_multi_actor_lbl', 'Permitir planos compartidos (multi-actor)') ?>
+                            </label>
+                        </div>
                     </div>
                 </div>
 
@@ -608,6 +651,9 @@ $_estJsDict = [
                                 </button>
                                 <button type="button" id="estBtnRodarCola" class="btn btn-sm btn-outline-warning py-0 px-2" onclick="EstudioMVP.toggleRodarCola()">
                                     <i class="bi bi-collection-play"></i> <?= $_estTxt('est_btn_shoot_all', 'Rodar Pendientes') ?>
+                                </button>
+								<button type="button" id="estBtnPreviewSeq" class="btn btn-sm btn-outline-light py-0 px-2" onclick="EstudioMVP.togglePreviewSecuencia()" title="<?= $_estTxt('est_btn_preview_seq_title', 'Reproducir en cadena todas las tomas ya rodadas (respetando recortes)') ?>">
+                                    <i class="bi bi-play-btn"></i> <?= $_estTxt('est_btn_preview_seq', 'Previa') ?>
                                 </button>
                                 <button type="button" id="estBtnTogglePostpro" class="btn btn-sm btn-outline-info py-0 px-2" aria-expanded="false" onclick="EstudioMVP.togglePanelPostpro()" title="<?= $_estTxt('est_btn_postpro_title', 'Transiciones, música de fondo con ducking y subtítulos para el montaje final') ?>">
                                     <i class="bi bi-sliders2-vertical"></i> <?= $_estTxt('est_btn_postpro', 'Postpro') ?>
